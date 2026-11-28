@@ -22,21 +22,51 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Save, Plus, Copy, Code, FileJson, Sparkles, MousePointer, Play, Monitor, Tablet, Smartphone, Swords, LayoutDashboard, AlertTriangle, Pencil } from "lucide-react";
+import {
+  ChartLine,
+  ClipboardList,
+  Code,
+  Columns2,
+  Copy,
+  Ellipsis,
+  Monitor,
+  PanelsTopLeft,
+  Pencil,
+  Play,
+  Plus,
+  Save,
+  Smartphone,
+  Sparkles,
+  Tablet,
+  Trash2,
+  TriangleAlert,
+  Undo2,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
 import { toast } from "sonner";
-import type {
-  YearConfig,
-  ScoringDefinition,
-  PitScoutingFieldDefinition,
-} from "@/lib/types";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { DeleteConfirmationDialog } from "@/components/delete-confirmation-dialog";
+import type { YearConfig } from "@/lib/types";
 import { getErrorMessage } from "@/lib/utils";
-import { DEFAULT_NEW_CONFIG } from "./types";
-import { ComponentPalette, PaletteComponentType } from "./component-palette";
-import { VisualCanvas } from "./visual-canvas";
+import { DEFAULT_NEW_CONFIG, getSection, uniqueKey, updateSection } from "./types";
+import { PALETTE, type PaletteComponentType } from "./component-palette";
+import { FormOutline } from "./form-outline";
+import { VisualCanvas, type PreviewDevice } from "./visual-canvas";
+import { Segmented, hint } from "./fields";
 import { PropertyInspector, SelectedComponentInfo } from "./property-inspector";
 import { VisualMatchupCanvas } from "./visual-matchup-canvas";
 import { VisualTeamPageCanvas } from "./visual-teampage-canvas";
+import { AnalysisEditor } from "./analysis-editor";
 import { BuilderJsonEditor } from "./builder-json-editor";
+import { AiDraftDialog } from "./ai-draft-dialog";
 import { validateYearConfig } from "@/lib/game-config/config-validator";
 
 interface ConfigOption {
@@ -47,7 +77,15 @@ interface ConfigOption {
   isBuiltin: boolean;
 }
 
-export type StudioDesignerMode = "match" | "pit" | "matchup" | "teampage";
+export type StudioDesignerMode = "match" | "pit" | "matchup" | "teampage" | "analysis";
+
+const MODES: [StudioDesignerMode, string, LucideIcon][] = [
+  ["match", "Match form", ClipboardList],
+  ["pit", "Pit form", Wrench],
+  ["matchup", "Matchup card", Columns2],
+  ["teampage", "Team page", PanelsTopLeft],
+  ["analysis", "Analysis", ChartLine],
+];
 
 async function loadConfigList(): Promise<ConfigOption[]> {
   const res = await fetch("/api/scouting/admin/configs", { cache: "no-store" });
@@ -74,6 +112,16 @@ export function GameConfigStudio() {
   const [configList, setConfigList] = useState<ConfigOption[]>([]);
   const [selectedFile, setSelectedFile] = useState<string>("");
   const [currentConfig, setCurrentConfig] = useState<YearConfig>(() => structuredClone(DEFAULT_NEW_CONFIG));
+  // Latest config, so several edits in one event build on each other.
+  const configRef = useRef(currentConfig);
+  const [history, setHistory] = useState<YearConfig[]>([]);
+  const lastEditAt = useRef(0);
+  /** Replaces the config without recording an undo step (loads, saves, renames). */
+  const setConfig = useCallback((config: YearConfig) => {
+    configRef.current = config;
+    setCurrentConfig(config);
+    setHistory([]);
+  }, []);
   const [savedConfig, setSavedConfig] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -89,6 +137,8 @@ export function GameConfigStudio() {
   const [isRenameDialogOpen, setIsRenameDialogOpen] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [isRenaming, setIsRenaming] = useState(false);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [createCompetitionType, setCreateCompetitionType] = useState<"FRC" | "FTC">("FRC");
   const [createYear, setCreateYear] = useState(new Date().getFullYear() + 1);
   const [createGameName, setCreateGameName] = useState("NEW_GAME");
@@ -100,11 +150,44 @@ export function GameConfigStudio() {
   const [studioMode, setStudioMode] = useState<StudioDesignerMode>("match");
   const [activeSection, setActiveSection] = useState<string>("autonomous");
   const [isTestMode, setIsTestMode] = useState<boolean>(false);
-  const [viewportDevice, setViewportDevice] = useState<"responsive" | "tablet" | "phone">("responsive");
+  const [device, setDevice] = useState<PreviewDevice>("tablet");
   const [selectedComponent, setSelectedComponent] = useState<SelectedComponentInfo | null>(null);
+
+  /** Applies an edit and records an undo step; quick successive edits (typing) undo together. */
+  const editConfig = (updater: (prev: YearConfig) => YearConfig) => {
+    const previous = configRef.current;
+    const next = updater(previous);
+    if (next === previous) return;
+    const now = Date.now();
+    if (now - lastEditAt.current > 800) setHistory((steps) => [...steps.slice(-49), previous]);
+    lastEditAt.current = now;
+    configRef.current = next;
+    setCurrentConfig(next);
+  };
+
+  const handleUndo = () => {
+    const previous = history.at(-1);
+    if (!previous) return;
+    setHistory((steps) => steps.slice(0, -1));
+    configRef.current = previous;
+    setCurrentConfig(previous);
+    setSelectedComponent(null);
+    lastEditAt.current = 0;
+  };
+
+  const switchMode = (mode: StudioDesignerMode) => {
+    setStudioMode(mode);
+    setActiveSection("autonomous");
+    setSelectedComponent(null);
+    setIsTestMode(false);
+    // Match scouts work on tablets; pit scouts on phones.
+    if (mode === "match") setDevice("tablet");
+    if (mode === "pit") setDevice("phone");
+  };
 
   // Advanced Raw JSON Modal
   const [isJsonDialogOpen, setIsJsonDialogOpen] = useState<boolean>(false);
+  const [isAiDialogOpen, setIsAiDialogOpen] = useState(false);
 
   // Fetch configs list from server
   const fetchConfigs = async () => {
@@ -122,8 +205,11 @@ export function GameConfigStudio() {
       if (version !== loadVersion.current) return;
       if (data.configs) setConfigList(data.configs);
       setSelectedFile(data.filename);
-      if (!data.config) return;
-      setCurrentConfig(data.config);
+      if (!data.config) {
+        setConfig(structuredClone(DEFAULT_NEW_CONFIG));
+        return;
+      }
+      setConfig(data.config);
       setSavedConfig(JSON.stringify(data.config));
       setCurrentYear(Number(data.filename.match(/-(\d{4})\.json$/i)?.[1]));
       setSelectedComponent(null);
@@ -132,7 +218,7 @@ export function GameConfigStudio() {
     }).finally(() => {
       if (version === loadVersion.current) setIsLoading(false);
     });
-  }, []);
+  }, [setConfig]);
 
   useEffect(() => {
     const requests = loadVersion;
@@ -198,7 +284,7 @@ export function GameConfigStudio() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to create configuration");
 
-      setCurrentConfig(data.config);
+      setConfig(data.config);
       setSavedConfig(JSON.stringify(data.config));
       setCurrentYear(createYear);
       setSelectedFile(data.filename);
@@ -248,7 +334,7 @@ export function GameConfigStudio() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to rename configuration");
 
-      setCurrentConfig(data.config);
+      setConfig(data.config);
       setSavedConfig(JSON.stringify(data.config));
       setCurrentYear(renameYear);
       setSelectedFile(data.filename);
@@ -264,13 +350,33 @@ export function GameConfigStudio() {
     }
   };
 
+  const handleDeleteConfig = async () => {
+    try {
+      setIsDeleting(true);
+      const res = await fetch(`/api/scouting/admin/configs?file=${encodeURIComponent(selectedFile)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to delete configuration");
+      setIsDeleteDialogOpen(false);
+      toast.success(`Deleted ${selectedFile}`);
+      notifyGameConfigUpdated();
+      setIsLoading(true);
+      await loadSelectedConfig();
+    } catch (err) {
+      toast.error(getErrorMessage(err) || "Failed to delete configuration");
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   // Duplicate current config
   const handleDuplicateCurrent = () => {
     let nextYear = currentYear + 1;
     while (configList.some((config) => config.filename === `${currentConfig.competitionType}-${nextYear}.json`)) nextYear++;
     const cloned = JSON.parse(JSON.stringify(currentConfig)) as YearConfig;
     cloned.gameName = `${cloned.gameName || "GAME"}_COPY`;
-    setCurrentConfig(cloned);
+    setConfig(cloned);
     setCurrentYear(nextYear);
     setSelectedFile(`${cloned.competitionType}-${nextYear}.json`);
     setSelectedComponent(null);
@@ -314,253 +420,75 @@ export function GameConfigStudio() {
     }
   };
 
-  // Handle adding a component from palette (via click or drag-and-drop)
-  const handleAddComponent = (type: PaletteComponentType, sectionTarget?: string) => {
-    const targetSec = sectionTarget || activeSection;
-    const timestamp = Date.now().toString().slice(-4);
+  const formMode = studioMode === "match" || studioMode === "pit" ? studioMode : null;
+  const isSavedFile = configList.some((config) => config.filename === selectedFile);
 
-    if (studioMode === "match") {
-      let newKey = `scoring_${timestamp}`;
-      let newDef: ScoringDefinition;
-
-      switch (type) {
-        case "multi-stepper":
-          newKey = `stepper_${timestamp}`;
-          newDef = {
-            label: "Game Element Scored",
-            points: 1,
-            description: "Count of items scored during match",
-            increments: [1, 5, 10],
-          };
-          break;
-        case "simple-stepper":
-          newKey = `counter_${timestamp}`;
-          newDef = {
-            label: "Scored Action",
-            points: 2,
-            description: "Number of completed actions",
-            increments: [1],
-          };
-          break;
-        case "boolean-toggle":
-          newKey = `toggle_${timestamp}`;
-          newDef = {
-            label: "Action Achieved",
-            points: 15,
-            description: "Status achieved during match",
-            type: "boolean",
-          };
-          break;
-        case "select-dropdown":
-          newKey = `select_${timestamp}`;
-          newDef = {
-            label: "Robot Stage / Position",
-            description: "Final robot state",
-            type: "select",
-            pointValues: {
-              none: 0,
-              level_1: 10,
-              level_2: 20,
-              level_3: 30,
-            },
-          };
-          break;
-        case "number-input":
-        default:
-          newKey = `numeric_${timestamp}`;
-          newDef = {
-            label: "Numeric Metric",
-            points: 1,
-            type: "number",
-            description: "Numeric score metric",
-          };
-          break;
-      }
-
-      setCurrentConfig((prev) => {
-        const scoring = { ...prev.scoring };
-        const sec = { ...((scoring[targetSec as keyof typeof scoring] || {}) as Record<string, ScoringDefinition>) };
-        sec[newKey] = newDef;
-        return {
-          ...prev,
-          scoring: {
-            ...scoring,
-            [targetSec]: sec,
-          },
-        };
-      });
-
-      setSelectedComponent({
-        mode: "match",
-        section: targetSec,
-        fieldKey: newKey,
-      });
-
-      toast.success(`Added ${newDef.label} to ${targetSec}`);
-    } else {
-      // Pit Scouting
-      let newKey = `pit_${timestamp}`;
-      let newField: PitScoutingFieldDefinition;
-
-      switch (type) {
-        case "pit-text":
-          newKey = `notes_${timestamp}`;
-          newField = { label: "Design Specifications", type: "text" };
-          break;
-        case "pit-number":
-          newKey = `capacity_${timestamp}`;
-          newField = { label: "Capacity / Weight", type: "number" };
-          break;
-        case "pit-boolean":
-          newKey = `capability_${timestamp}`;
-          newField = { label: "Has Subsystem Capability", type: "boolean" };
-          break;
-        case "pit-select":
-          newKey = `type_${timestamp}`;
-          newField = {
-            label: "Mechanism Type",
-            type: "select",
-            options: ["Type A", "Type B", "Custom"],
-          };
-          break;
-        case "pit-multiselect":
-        default:
-          newKey = `features_${timestamp}`;
-          newField = {
-            label: "Active Features",
-            type: "multiselect",
-            options: ["Autonomous Mode", "Auto Align", "Vision Tracking"],
-          };
-          break;
-      }
-
-      setCurrentConfig((prev) => {
-        const pit = { ...prev.pitScouting };
-        const sec = {
-          ...((pit[targetSec as keyof typeof pit] ||
-            {}) as Record<string, PitScoutingFieldDefinition>),
-        };
-        sec[newKey] = newField;
-        return {
-          ...prev,
-          pitScouting: {
-            ...pit,
-            [targetSec]: sec,
-          },
-        };
-      });
-
-      setSelectedComponent({
-        mode: "pit",
-        section: targetSec,
-        fieldKey: newKey,
-      });
-
-      toast.success(`Added ${newField.label} to ${targetSec}`);
-    }
+  // Add a field to a section: at the end, or right after `afterKey`.
+  const handleAddComponent = (type: PaletteComponentType, sectionTarget?: string, afterKey?: string) => {
+    if (!formMode) return;
+    const section = sectionTarget || activeSection;
+    const item = PALETTE[formMode].find((entry) => entry.type === type);
+    if (!item) return;
+    const fieldKey = uniqueKey(getSection(currentConfig, formMode, section), item.key);
+    editConfig((prev) =>
+      updateSection(prev, formMode, section, (fields) => {
+        const entries = Object.entries(fields);
+        const at = afterKey ? entries.findIndex(([key]) => key === afterKey) + 1 : entries.length;
+        entries.splice(at || entries.length, 0, [fieldKey, structuredClone(item.definition) as (typeof fields)[string]]);
+        return Object.fromEntries(entries);
+      }),
+    );
+    setIsTestMode(false);
+    setActiveSection(section);
+    setSelectedComponent({ mode: formMode, section, fieldKey });
   };
 
-  // Reorder components on canvas
-  const handleReorderComponents = (section: string, newKeysOrder: string[]) => {
-    setCurrentConfig((prev) => {
-      if (studioMode === "match") {
-        const scoring = { ...prev.scoring };
-        const existing = (scoring[section as keyof typeof scoring] || {}) as Record<string, ScoringDefinition>;
-        const reordered: Record<string, ScoringDefinition> = {};
-        newKeysOrder.forEach((k) => {
-          if (existing[k]) reordered[k] = existing[k];
-        });
-        return {
-          ...prev,
-          scoring: {
-            ...scoring,
-            [section]: reordered,
-          },
-        };
-      } else {
-        const pit = { ...prev.pitScouting };
-        const existing = (pit[section as keyof typeof pit] ||
-          {}) as Record<string, PitScoutingFieldDefinition>;
-        const reordered: Record<string, PitScoutingFieldDefinition> = {};
-        newKeysOrder.forEach((k) => {
-          if (existing[k]) reordered[k] = existing[k];
-        });
-        return {
-          ...prev,
-          pitScouting: {
-            ...pit,
-            [section]: reordered,
-          },
-        };
-      }
-    });
+  const handleReorderComponents = (section: string, order: string[]) => {
+    if (!formMode) return;
+    editConfig((prev) =>
+      updateSection(prev, formMode, section, (fields) =>
+        Object.fromEntries(order.filter((key) => key in fields).map((key) => [key, fields[key]])),
+      ),
+    );
   };
 
-  // Duplicate component
   const handleDuplicateComponent = (comp: SelectedComponentInfo) => {
-    const newKey = `${comp.fieldKey}_copy`;
-    setCurrentConfig((prev) => {
-      if (comp.mode === "match") {
-        const scoring = { ...prev.scoring };
-        const sec = { ...((scoring[comp.section as keyof typeof scoring] || {}) as Record<string, ScoringDefinition>) };
-        if (sec[comp.fieldKey]) {
-          sec[newKey] = {
-            ...sec[comp.fieldKey],
-            label: `${sec[comp.fieldKey].label} (Copy)`,
-          };
-        }
-        return { ...prev, scoring: { ...scoring, [comp.section]: sec } };
-      } else {
-        const pit = { ...prev.pitScouting };
-        const sec = {
-          ...((pit[comp.section as keyof typeof pit] ||
-            {}) as Record<string, PitScoutingFieldDefinition>),
-        };
-        if (sec[comp.fieldKey]) {
-          sec[newKey] = {
-            ...sec[comp.fieldKey],
-            label: `${sec[comp.fieldKey].label} (Copy)`,
-          };
-        }
-        return { ...prev, pitScouting: { ...pit, [comp.section]: sec } };
-      }
-    });
-
-    setSelectedComponent({ ...comp, fieldKey: newKey });
-    toast.info(`Duplicated as ${newKey}`);
+    const fields = getSection(currentConfig, comp.mode, comp.section);
+    const source = fields[comp.fieldKey];
+    if (!source) return;
+    const fieldKey = uniqueKey(fields, `${comp.fieldKey}_copy`);
+    editConfig((prev) =>
+      updateSection(prev, comp.mode, comp.section, (current) => ({
+        ...current,
+        [fieldKey]: { ...source, label: `${source.label} (Copy)` },
+      })),
+    );
+    setSelectedComponent({ ...comp, fieldKey });
   };
 
-  // Delete component
   const handleDeleteComponent = (comp: SelectedComponentInfo) => {
-    setCurrentConfig((prev) => {
-      if (comp.mode === "match") {
-        const scoring = { ...prev.scoring };
-        const sec = { ...((scoring[comp.section as keyof typeof scoring] || {}) as Record<string, ScoringDefinition>) };
-        delete sec[comp.fieldKey];
-        return { ...prev, scoring: { ...scoring, [comp.section]: sec } };
-      } else {
-        const pit = { ...prev.pitScouting };
-        const sec = {
-          ...((pit[comp.section as keyof typeof pit] ||
-            {}) as Record<string, PitScoutingFieldDefinition>),
-        };
-        delete sec[comp.fieldKey];
-        return { ...prev, pitScouting: { ...pit, [comp.section]: sec } };
-      }
-    });
-
-    if (selectedComponent?.fieldKey === comp.fieldKey) {
+    editConfig((prev) =>
+      updateSection(prev, comp.mode, comp.section, (fields) => {
+        const next = { ...fields };
+        delete next[comp.fieldKey];
+        return next;
+      }),
+    );
+    if (
+      selectedComponent?.mode === comp.mode &&
+      selectedComponent.section === comp.section &&
+      selectedComponent.fieldKey === comp.fieldKey
+    ) {
       setSelectedComponent(null);
     }
-    toast.info(`Removed component`);
   };
 
   if (isLoading) {
-    return <p role="status" className="p-6 text-muted-foreground">Loading saved configuration…</p>;
+    return <p role="status" className="py-6 text-muted-foreground">Loading saved configuration…</p>;
   }
 
   if (loadError && !selectedFile) {
-    return <div role="alert" className="space-y-3 rounded-lg border p-6">
+    return <div role="alert" className="space-y-3 rounded-xl border p-6">
       <p>{loadError}</p>
       <Button onClick={() => {
         setIsLoading(true);
@@ -570,276 +498,213 @@ export function GameConfigStudio() {
     </div>;
   }
 
+  const sideColumn = "lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto";
+  const unsaved = !selectedFile ? null : !isSavedFile || isDirty;
+
   return (
-    <div className="space-y-4" inert={isSaving || isCreating || isRenaming}>
+    <div className="flex flex-col gap-5" inert={isSaving || isCreating || isRenaming || isDeleting}>
       {loadError && <p role="alert" className="text-destructive">{loadError}. Your previous configuration is still open.</p>}
-      <p role="status" className="text-sm text-muted-foreground">
-        {!selectedFile ? "No saved configurations. Choose New to create one." : isDirty ? "Unsaved changes" : "All changes saved"}
-        {" · Online scouting sessions refresh after saving, on focus, and every 30 seconds."}
-      </p>
-      {/* Studio Master Header */}
-      <div className="rounded-xl border border-border bg-card p-3 sm:px-5">
-        <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4">
-          {/* Title & Config Switcher */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
-              <div className="h-9 w-9 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
-                <Sparkles className="h-5 w-5" />
-              </div>
-              <div>
-                <h2 className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
-                  Config Studio
-                </h2>
-                <p className="text-xs text-muted-foreground hidden sm:block">
-                  Direct visual manipulation scouting form & analytics designer
-                </p>
-              </div>
-            </div>
 
-            <div className="h-6 w-px bg-border hidden sm:block mx-1" />
-
-            {/* Config Selector */}
-            <Select value={selectedFile} onValueChange={handleSelectConfig}>
-              <SelectTrigger className="w-52 h-9 text-xs font-semibold">
-                <SelectValue placeholder="Select Config" />
-              </SelectTrigger>
-              <SelectContent>
-                {configList.map((cfg) => (
-                  <SelectItem key={cfg.filename} value={cfg.filename} className="text-xs">
-                    {cfg.competitionType} {cfg.year} ({cfg.gameName || cfg.filename})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Button variant="outline" size="sm" onClick={openCreateDialog} className="h-9 text-xs">
-              <Plus className="h-3.5 w-3.5 mr-1" /> New
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={openRenameDialog}
-              disabled={!configList.some((config) => config.filename === selectedFile)}
-              className="h-9 text-xs"
-            >
-              <Pencil className="h-3.5 w-3.5 mr-1" /> Rename
-            </Button>
-            <Button variant="outline" size="sm" onClick={handleDuplicateCurrent} className="h-9 text-xs">
-              <Copy className="h-3.5 w-3.5 mr-1" /> Clone
-            </Button>
-          </div>
-
-          {/* Controls: Mode, Viewport, Interactive Test, and Save */}
-          <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto justify-between xl:justify-end">
-            {/* 4-Way Studio Mode Switcher */}
-            <div className="bg-muted p-0.5 rounded-lg flex flex-wrap items-center border">
-              <button
-                type="button"
-                onClick={() => {
-                  setStudioMode("match");
-                  setActiveSection("autonomous");
-                  setSelectedComponent(null);
-                }}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
-                  studioMode === "match" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                Match Scouting
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setStudioMode("pit");
-                  setActiveSection("autonomous");
-                  setSelectedComponent(null);
-                }}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
-                  studioMode === "pit" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                Pit Scouting
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setStudioMode("matchup");
-                  setSelectedComponent(null);
-                }}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all flex items-center gap-1 ${
-                  studioMode === "matchup" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Swords className="h-3 w-3" /> Matchup Card
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setStudioMode("teampage");
-                  setSelectedComponent(null);
-                }}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all flex items-center gap-1 ${
-                  studioMode === "teampage" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <LayoutDashboard className="h-3 w-3" /> Team Page
-              </button>
-            </div>
-
-            {/* Viewport Frame Toggle (for Match/Pit Canvas) */}
-            {(studioMode === "match" || studioMode === "pit") && (
-              <div className="bg-muted p-0.5 rounded-lg hidden sm:flex items-center border">
-                <button
-                  type="button"
-                  onClick={() => setViewportDevice("responsive")}
-                  title="Full Responsive View"
-                  className={`p-1.5 rounded-md ${viewportDevice === "responsive" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground"}`}
-                >
-                  <Monitor className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewportDevice("tablet")}
-                  title="Tablet View (iPad)"
-                  className={`p-1.5 rounded-md ${viewportDevice === "tablet" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground"}`}
-                >
-                  <Tablet className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewportDevice("phone")}
-                  title="Mobile Phone View"
-                  className={`p-1.5 rounded-md ${viewportDevice === "phone" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground"}`}
-                >
-                  <Smartphone className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-
-            {/* Interactive Test Mode Toggle (for Match/Pit) */}
-            {(studioMode === "match" || studioMode === "pit") && (
-              <Button
-                variant={isTestMode ? "default" : "outline"}
-                size="sm"
-                onClick={() => {
-                  setIsTestMode(!isTestMode);
-                  if (!isTestMode) setSelectedComponent(null);
-                }}
-                className={`h-9 text-xs transition-colors ${
-                  isTestMode ? "bg-emerald-600 hover:bg-emerald-700 text-white" : ""
-                }`}
-              >
-                {isTestMode ? (
-                  <>
-                    <Play className="h-3.5 w-3.5 mr-1 fill-current" /> Testing Live
-                  </>
-                ) : (
-                  <>
-                    <MousePointer className="h-3.5 w-3.5 mr-1" /> Test Form
-                  </>
-                )}
+      <header className="flex flex-col border-b">
+        {/* One picker, the rarely used actions behind ⋯, and one primary action */}
+        <div className="flex flex-wrap items-center gap-2 pb-3">
+          <Select value={selectedFile} onValueChange={handleSelectConfig}>
+            <SelectTrigger aria-label="Configuration" className="h-9 w-auto min-w-56 gap-2">
+              <SelectValue placeholder="Select a configuration" />
+            </SelectTrigger>
+            <SelectContent>
+              {configList.map((cfg) => (
+                <SelectItem key={cfg.filename} value={cfg.filename}>
+                  <span className="rounded-full bg-foreground px-1.5 text-[11px] font-semibold text-background">{cfg.competitionType}</span>
+                  {cfg.year} · {cfg.gameName || cfg.filename}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="icon-sm" aria-label="More configuration actions">
+                <Ellipsis />
               </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-56">
+              <DropdownMenuItem onSelect={openCreateDialog}><Plus /> New game year</DropdownMenuItem>
+              <DropdownMenuItem onSelect={openRenameDialog} disabled={!isSavedFile}><Pencil /> Rename</DropdownMenuItem>
+              <DropdownMenuItem onSelect={handleDuplicateCurrent} disabled={!selectedFile}><Copy /> Clone as next year</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setIsAiDialogOpen(true)} disabled={!selectedFile}><Sparkles /> Draft with AI</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setIsJsonDialogOpen(true)}><Code /> Edit as JSON</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={() => setIsDeleteDialogOpen(true)} disabled={!isSavedFile}>
+                <Trash2 /> Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <div className="flex-1" />
+
+          {referenceWarnings.length > 0 && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" size="sm" className="border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                  <TriangleAlert />
+                  {referenceWarnings.length} reference{referenceWarnings.length === 1 ? "" : "s"} to check
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-96">
+                <p className="mb-2 text-sm font-medium">These point at fields that don&apos;t exist</p>
+                <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+                  {referenceWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+                </ul>
+              </PopoverContent>
+            </Popover>
+          )}
+
+          <p role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            {unsaved !== null && (
+              <span aria-hidden="true" className={`size-2 rounded-full ${unsaved ? "bg-amber-500" : "bg-green-600"}`} />
             )}
+            {!selectedFile
+              ? "No saved configurations. Choose New from the ⋯ menu."
+              : !isSavedFile
+                ? `Unsaved changes: saving creates ${selectedFile}`
+                : isDirty ? "Unsaved changes" : "All changes saved"}
+          </p>
+          <Button variant="outline" size="icon-sm" aria-label="Undo" title="Undo" onClick={handleUndo} disabled={history.length === 0}>
+            <Undo2 />
+          </Button>
+          <Button size="sm" onClick={handleSaveToServer} disabled={isSaving || !isDirty}>
+            <Save /> {isSaving ? "Saving..." : "Save & publish"}
+          </Button>
+        </div>
 
-            {/* Raw JSON Modal Trigger */}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setIsJsonDialogOpen(true)}
-              className="h-9 text-xs"
-              title="Inspect & Edit Raw JSON"
+        {/* Named by where scouts and analysts see each part */}
+        <nav aria-label="What to design" className="-mb-px flex flex-wrap gap-1 overflow-x-auto">
+          {MODES.map(([mode, label, Icon]) => (
+            <button
+              key={mode}
+              type="button"
+              aria-current={studioMode === mode ? "page" : undefined}
+              onClick={() => switchMode(mode)}
+              className={`flex h-11 items-center gap-2 border-b-2 px-3.5 text-sm font-medium transition-colors ${
+                studioMode === mode ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
             >
-              <Code className="h-3.5 w-3.5 mr-1 text-orange-500" /> JSON
-            </Button>
+              <Icon className="size-4" aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </nav>
+      </header>
 
-            {/* Save to Server */}
-            <Button size="sm" onClick={handleSaveToServer} disabled={isSaving || !isDirty} className="h-9 text-xs">
-              <Save className="h-3.5 w-3.5 mr-1.5" />
-              {isSaving ? "Saving..." : "Save Config"}
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {referenceWarnings.length > 0 && (
-        <div className="rounded-lg border border-amber-500/50 bg-amber-500/5 px-4 py-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-amber-600 dark:text-amber-500">
-            <AlertTriangle className="h-4 w-4" />
-            {referenceWarnings.length} unresolved reference
-            {referenceWarnings.length === 1 ? "" : "s"}
-          </div>
-          <ul className="mt-2 space-y-1">
-            {referenceWarnings.map((warning, idx) => (
-              <li
-                key={idx}
-                className="text-xs text-muted-foreground before:mr-1.5 before:content-['—']"
-              >
-                {warning}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {/* Main Designer Workspace depending on active mode */}
-      {studioMode === "match" || studioMode === "pit" ? (
-        /* Figma-Style 3-Column Studio Workspace for Match/Pit */
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* Left Column: Component Palette (2.5 cols) */}
-          <div className="lg:col-span-3 h-[750px] sticky top-4">
-            <ComponentPalette
-              scoutingMode={studioMode}
-              onAddComponent={(type) => handleAddComponent(type)}
+      {formMode ? (
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[260px_minmax(0,1fr)_320px]">
+          <div className={sideColumn}>
+            <FormOutline
+              config={currentConfig}
+              mode={formMode}
+              activeSection={activeSection}
+              selected={selectedComponent}
+              onSelectSection={(section) => {
+                setActiveSection(section);
+                setSelectedComponent(null);
+              }}
+              onSelectField={(section, fieldKey) => {
+                setIsTestMode(false);
+                setActiveSection(section);
+                setSelectedComponent({ mode: formMode, section, fieldKey });
+              }}
+              onAdd={(type, section) => handleAddComponent(type, section)}
+              onReorder={handleReorderComponents}
             />
           </div>
-
-          {/* Center Column: Direct Manipulation WYSIWYG Canvas (6 cols) */}
-          <div className="lg:col-span-6 overflow-y-auto max-h-[850px] pr-1">
+          <div className="flex min-w-0 flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Segmented
+                label="Preview mode"
+                className="w-auto"
+                value={isTestMode ? "try" : "edit"}
+                options={[
+                  ["edit", "Edit", Pencil],
+                  ["try", "Try it as a scout", Play],
+                ]}
+                onChange={(value) => {
+                  setIsTestMode(value === "try");
+                  if (value === "try") setSelectedComponent(null);
+                }}
+              />
+              <Segmented
+                label="Preview device"
+                className="hidden w-auto sm:flex"
+                value={device}
+                options={[
+                  ["tablet", "Tablet", Tablet],
+                  ["phone", "Phone", Smartphone],
+                  ["desktop", "Desktop", Monitor],
+                ]}
+                onChange={setDevice}
+              />
+            </div>
             <VisualCanvas
               config={currentConfig}
-              year={currentYear}
-              scoutingMode={studioMode}
+              scoutingMode={formMode}
               activeSection={activeSection}
               isTestMode={isTestMode}
-              viewportDevice={viewportDevice}
+              device={device}
               selectedComponent={selectedComponent}
-              onSectionChange={setActiveSection}
+              onSectionChange={(section) => {
+                setActiveSection(section);
+                setSelectedComponent(null);
+              }}
               onSelectComponent={setSelectedComponent}
-              onDuplicateComponent={handleDuplicateComponent}
-              onDeleteComponent={handleDeleteComponent}
-              onDropComponent={handleAddComponent}
+              onInsertComponent={handleAddComponent}
               onReorderComponents={handleReorderComponents}
             />
+            {!isTestMode && (
+              <p className={`${hint} text-center`}>Click a field to edit it. Drag fields to reorder them.</p>
+            )}
           </div>
-
-          {/* Right Column: Property Inspector (3.5 cols) */}
-          <div className="lg:col-span-3 h-[750px] sticky top-4">
+          <div className={sideColumn}>
             <PropertyInspector
+              // Remount per field so half-typed "add" inputs never carry over
+              key={selectedComponent ? `${selectedComponent.section}.${selectedComponent.fieldKey}` : "game"}
               config={currentConfig}
               year={currentYear}
               selectedComponent={selectedComponent}
-              onUpdateConfig={setCurrentConfig}
+              onUpdateConfig={editConfig}
               onSelectComponent={setSelectedComponent}
               onDuplicateComponent={handleDuplicateComponent}
               onDeleteComponent={handleDeleteComponent}
+              onNavigate={switchMode}
             />
           </div>
         </div>
       ) : studioMode === "matchup" ? (
-        /* Matchup Card Designer */
-        <VisualMatchupCanvas
-          config={currentConfig}
-          onUpdateConfig={setCurrentConfig}
-        />
+        <VisualMatchupCanvas config={currentConfig} onUpdateConfig={editConfig} />
+      ) : studioMode === "teampage" ? (
+        <VisualTeamPageCanvas config={currentConfig} year={currentYear} onUpdateConfig={editConfig} />
       ) : (
-        /* Team Profile Page Designer */
-        <VisualTeamPageCanvas
-          config={currentConfig}
-          year={currentYear}
-          onUpdateConfig={setCurrentConfig}
-        />
+        <AnalysisEditor config={currentConfig} onUpdateConfig={editConfig} />
       )}
 
-      {/* Raw JSON Code Modal Dialog */}
+      <AiDraftDialog
+        open={isAiDialogOpen}
+        onOpenChange={setIsAiDialogOpen}
+        config={currentConfig}
+        year={currentYear}
+        onApply={(next) => {
+          editConfig(() => next);
+          setSelectedComponent(null);
+        }}
+      />
+
+      <DeleteConfirmationDialog
+        open={isDeleteDialogOpen}
+        onOpenChange={setIsDeleteDialogOpen}
+        onConfirm={handleDeleteConfig}
+        loading={isDeleting}
+        title={`Delete ${selectedFile}?`}
+        description="Scouting forms, team pages and analysis for this season stop working until a configuration for it exists again. Entries already recorded are kept."
+      />
+
       <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
         <DialogContent>
           <DialogHeader>
@@ -919,15 +784,15 @@ export function GameConfigStudio() {
       <Dialog open={isJsonDialogOpen} onOpenChange={setIsJsonDialogOpen}>
         <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <FileJson className="h-5 w-5 text-primary" />
-              Raw Configuration Schema Inspector & Exporter
-            </DialogTitle>
+            <DialogTitle>Configuration JSON</DialogTitle>
+            <DialogDescription>
+              Edit or import JSON and apply it to the editor, then choose Save Config to publish.
+            </DialogDescription>
           </DialogHeader>
           <BuilderJsonEditor
             config={currentConfig}
             year={currentYear}
-            onUpdateConfig={setCurrentConfig}
+            onUpdateConfig={(next) => editConfig(() => next)}
             onApplied={() => setIsJsonDialogOpen(false)}
           />
         </DialogContent>
