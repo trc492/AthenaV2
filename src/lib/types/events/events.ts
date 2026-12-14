@@ -3,4 +3,6 @@ export interface Event {
   name: string;
   region?: string;
   eventCode: string;
+  isCustom?: boolean;
+  matchCount?: number;
 }

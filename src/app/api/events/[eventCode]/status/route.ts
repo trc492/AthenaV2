@@ -8,11 +8,12 @@ import {
   getEventSchedule as getFtcEventSchedule,
 } from "@/lib/api/ftcevents";
 import { parseEventRequest } from "@/lib/server/event-request";
+import { getDbService } from "@/lib/server/db-service";
 
 type MatchStatusResponse = {
   label: string | null;
   complete: boolean;
-  source: "nexus" | "tba" | "first" | "unavailable";
+  source: "nexus" | "tba" | "first" | "custom" | "unavailable";
 };
 
 export async function GET(
@@ -27,6 +28,10 @@ export async function GET(
   const { competitionType, year: season } = parsed.data;
 
   try {
+    const customEvent = await getDbService().getCustomEvent(eventCode, competitionType);
+    if (customEvent) {
+      return NextResponse.json({ label: null, complete: false, source: "custom" } satisfies MatchStatusResponse);
+    }
     if (competitionType === "FRC") {
       try {
         const nexus = await getNexusEventStatus(eventCode);
@@ -61,8 +66,10 @@ export async function GET(
       } satisfies MatchStatusResponse);
     }
 
-    const [scheduleResponse, resultsResponse] = await Promise.all([
-      getFtcEventSchedule(season!, eventCode),
+    // FIRST requires a tournament level (or a team filter) for schedules.
+    const [qualificationSchedule, playoffSchedule, resultsResponse] = await Promise.all([
+      getFtcEventSchedule(season!, eventCode, "qual"),
+      getFtcEventSchedule(season!, eventCode, "playoff"),
       getFtcEventMatches(season!, eventCode),
     ]);
     const results = resultsResponse.matches ?? [];
@@ -72,7 +79,7 @@ export async function GET(
           `${match.tournamentLevel}:${match.series}:${match.matchNumber}`,
       ),
     );
-    const next = (scheduleResponse.schedule ?? []).find(
+    const next = [...(qualificationSchedule.schedule ?? []), ...(playoffSchedule.schedule ?? [])].find(
       (match) =>
         !completed.has(
           `${match.tournamentLevel}:${match.series}:${match.matchNumber}`,

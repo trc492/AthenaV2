@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { NextRequest } from "next/server";
 import {
   MockAuthSession,
   ServiceMock,
@@ -50,6 +51,15 @@ describe("/api/events/custom-events", () => {
     );
     const res = await route.GET(asNextRequest(req));
     expect(res.status).toBe(404);
+  });
+
+  it("rejects a rename instead of reporting success for an event that does not exist", async () => {
+    const route = await import("@/app/api/events/custom-events/route");
+    const response = await route.PUT(new NextRequest("http://test/api/events/custom-events?eventCode=original", {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ eventCode: "renamed" }),
+    }));
+    expect(response.status).toBe(400);
+    expect(service.updateCustomEvent).not.toHaveBeenCalled();
   });
 
   it("creates custom event when valid", async () => {

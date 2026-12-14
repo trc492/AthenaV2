@@ -92,7 +92,7 @@ export function AiDraftDialog({ open, onOpenChange, config, year, onApply }: {
               value={manualUrl}
               onChange={(e) => setManualUrl(e.target.value)}
             />
-            <span className={hint}>The AI reads point values from it instead of guessing. Many chat AIs can't open PDF links: if it asks, upload the manual PDF into the chat.</span>
+            <span className={hint}>The AI reads point values from it instead of guessing. Many chat AIs can&apos;t open PDF links: if it asks, upload the manual PDF into the chat.</span>
           </label>
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-muted-foreground">Anything it should know (optional)</span>

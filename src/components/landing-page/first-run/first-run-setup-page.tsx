@@ -154,7 +154,7 @@ function WelcomePanel({
         Welcome to {appName}
       </h1>
       <p className="text-muted-foreground mb-8 max-w-sm">
-        Let's get your scouting platform up and running — it only takes
+        Let&apos;s get your scouting platform up and running — it only takes
         a couple of minutes.
       </p>
       <ul className="space-y-4">
@@ -421,10 +421,10 @@ export function FirstRunSetupPage({
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/10">
                   <PartyPopper className="h-6 w-6 text-emerald-500" />
                 </div>
-                <CardTitle className="text-2xl">You're all set!</CardTitle>
+                <CardTitle className="text-2xl">You&apos;re all set!</CardTitle>
                 <CardDescription>
                   Nice work — {appName} is ready to go. Your database is connected and the setup is complete.
-                  Sign in whenever you're ready to start setting up your team.
+                  Sign in whenever you&apos;re ready to start setting up your team.
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-0 pb-4 text-left">

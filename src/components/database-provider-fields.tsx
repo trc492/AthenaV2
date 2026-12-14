@@ -109,7 +109,7 @@ export function DatabaseProviderFields({
               <div className="flex items-center justify-left gap-2">
                 <Label>Managed identity</Label>
                 <HelpTooltip side="right">
-                  Lets Athena authenticate to your database using your Azure resource's built-in identity instead of a stored password. Recommended if you're hosting on Azure — nothing to rotate or leak.
+                  Lets Athena authenticate to your database using your Azure resource&apos;s built-in identity instead of a stored password. Recommended if you&apos;re hosting on Azure — nothing to rotate or leak.
                 </HelpTooltip>
               </div>
               <Select

@@ -1,4 +1,7 @@
-import webPush from "web-push";
+import {
+  sendNotification,
+  setVapidDetails,
+} from "web-push";
 import { databaseManager } from "@/db/database-manager";
 import { APP_LOGO } from "@/lib/app-config";
 
@@ -108,7 +111,7 @@ function ensureVapidConfigured() {
     process.env.VAPID_CONTACT_EMAIL || "mailto:contact@example.com";
 
   // Safe to call multiple times (web-push just overwrites internal state)
-  webPush.setVapidDetails(contact, publicKey, privateKey);
+  setVapidDetails(contact, publicKey, privateKey);
   return true;
 }
 
@@ -266,10 +269,7 @@ export async function sendPushNotificationToSubscriptions(params: {
   await Promise.all(
     subs.map(async (sub) => {
       try {
-        await webPush.sendNotification(
-          sub as webPush.PushSubscription,
-          JSON.stringify(notificationData),
-        );
+        await sendNotification(sub, JSON.stringify(notificationData));
         results.push({ endpoint: sub.endpoint, success: true });
       } catch (error: unknown) {
         if (isGone(error)) expiredSubscriptions.push(sub.endpoint);

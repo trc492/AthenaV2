@@ -48,7 +48,7 @@ export function DatabaseStep({
         <div>
           <CardTitle className="text-2xl">Connect your database</CardTitle>
           <CardDescription className="mt-2">
-            Choose a provider and enter its connection details. We'll
+            Choose a provider and enter its connection details. We&apos;ll
             verify the connection before moving on.
           </CardDescription>
         </div>

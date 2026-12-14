@@ -50,6 +50,7 @@ import { PERMISSIONS } from "@/lib/auth/roles";
 import type { Event, CustomEvent } from "@/lib/types/events/events";
 import { DeleteConfirmationDialog } from "@/components/delete-confirmation-dialog";
 import { useOnboarding, useTourHighlight } from "@/components/onboarding/onboarding-provider";
+import { EventSuggestion } from "@/components/events/event-suggestion";
 
 function formatDate(date: Date | undefined) {
   if (!date) {
@@ -114,7 +115,7 @@ export function EventSwitcher() {
     const fetchCustomEvents = async () => {
       try {
         const response = await fetch(
-          `/api/events/custom-events?year=${currentYear}`,
+          `/api/events/custom-events?year=${currentYear}&competitionType=${competitionType}`,
         );
         if (response.ok) {
           const data = await response.json();
@@ -128,7 +129,7 @@ export function EventSwitcher() {
       }
     };
     fetchCustomEvents();
-  }, [currentYear]);
+  }, [currentYear, competitionType]);
 
   // Check if an event is a custom event
   const isCustomEvent = (eventCode: string) => {
@@ -171,6 +172,8 @@ export function EventSwitcher() {
 
       // Add the new event to the events list
       const newEvent = {
+        isCustom: true,
+        matchCount: eventData.matchCount,
         name: newEventForm.name,
         region: newEventForm.location
           ? `${newEventForm.location}${newEventForm.region ? ", " + newEventForm.region : ""}`
@@ -249,7 +252,7 @@ export function EventSwitcher() {
       };
 
       const response = await fetch(
-        `/api/events/custom-events?eventCode=${editingEvent.eventCode}`,
+        `/api/events/custom-events?eventCode=${encodeURIComponent(editingEvent.eventCode)}`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -263,6 +266,8 @@ export function EventSwitcher() {
 
       // Update the events list
       const updatedEvent = {
+        isCustom: true,
+        matchCount: eventData.matchCount,
         name: newEventForm.name,
         region: newEventForm.location
           ? `${newEventForm.location}${newEventForm.region ? ", " + newEventForm.region : ""}`
@@ -302,7 +307,7 @@ export function EventSwitcher() {
     setIsDeleting(true);
     try {
       const response = await fetch(
-        `/api/events/custom-events?eventCode=${eventToDelete.eventCode}`,
+        `/api/events/custom-events?eventCode=${encodeURIComponent(eventToDelete.eventCode)}`,
         {
           method: "DELETE",
         },
@@ -353,24 +358,9 @@ export function EventSwitcher() {
     );
   }
 
-  if (error) {
-    return (
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <SidebarMenuButton
-            size="lg"
-            className="h-auto gap-1 rounded-md px-2 py-1 hover:bg-transparent hover:text-foreground data-[state=open]:bg-transparent"
-            disabled
-          >
-            <span className="min-w-0 flex-1 truncate text-left font-mono text-xs text-muted-foreground text-destructive">Error loading events</span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-    );
-  }
-
   return (
     <>
+      <EventSuggestion enabled={tourStep === null && !addEventDialogOpen && !editEventDialogOpen && !deleteDialogOpen} />
       <SidebarMenu>
         <SidebarMenuItem>
           <DropdownMenu modal={tourStep === null} onOpenChange={(open) => { if (open) completeAction("event-open"); }}>
@@ -393,6 +383,7 @@ export function EventSwitcher() {
               side={isMobile ? "bottom" : "right"}
               sideOffset={4}
             >
+              {error && <DropdownMenuLabel className="max-w-64 whitespace-normal text-xs text-destructive">{error}</DropdownMenuLabel>}
               <DropdownMenuLabel className="text-muted-foreground text-xs">
                 Season
               </DropdownMenuLabel>
@@ -673,6 +664,8 @@ export function EventSwitcher() {
               </Label>
               <Input
                 id="edit-eventCode"
+                readOnly
+                title="Event codes cannot be changed after creation because scouting data uses this code."
                 value={newEventForm.eventCode}
                 onChange={(e) =>
                   setNewEventForm((prev) => ({

@@ -136,7 +136,7 @@ export function ScoutSelector({
           Scouting For
         </CardTitle>
         <CardDescription>
-          Select which scout you're entering data for
+          Select which scout you&apos;re entering data for
         </CardDescription>
       </CardHeader>
       <CardContent>

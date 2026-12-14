@@ -68,13 +68,13 @@ export function useDashboardStats() {
         setError(null);
 
         // Fetch qualification matches count from our server-side proxy
-        let qualMatchesCount = 0;
+        let qualMatchesCount = selectedEvent.isCustom ? selectedEvent.matchCount ?? 0 : 0;
         let liveStatus: { label: string | null; complete: boolean } = {
           label: null,
           complete: false,
         };
 
-        const statusRequest = fetch(
+        const statusRequest = selectedEvent.isCustom ? Promise.resolve() : fetch(
           `/api/events/${encodeURIComponent(selectedEvent.eventCode)}/status?competitionType=${competitionType}&season=${currentYear}`,
         )
           .then(async (response) => {
@@ -83,6 +83,7 @@ export function useDashboardStats() {
           .catch(() => undefined);
 
         // Use unified matches API
+        if (!selectedEvent.isCustom) {
         try {
           const matchesResp = await fetch(
             `/api/events/${encodeURIComponent(selectedEvent.eventCode)}/matches?competitionType=${competitionType}&season=${currentYear}`,
@@ -134,6 +135,7 @@ export function useDashboardStats() {
               customEventError,
             );
           }
+        }
         }
         // Fetch stats from API
         const apiStats = await statsApi.getDashboardStats(

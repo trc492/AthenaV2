@@ -18,11 +18,13 @@ import type { CustomEvent } from "@/lib/types";
 import { indexedDBService } from "@/lib/indexeddb-service";
 import { useSession } from "next-auth/react";
 import { startActivePolling } from "@/lib/active-polling";
+import type { EventScope } from "@/lib/event-suggestion";
 
 interface EventContextType {
   events: Event[];
   selectedEvent: Event | null;
   setSelectedEvent: (event: Event) => void;
+  switchToEvent: (event: Event, scope: EventScope) => void;
   setEvents: (events: Event[]) => void;
   isLoading: boolean;
   error: string | null;
@@ -40,7 +42,7 @@ export function EventProvider({ children }: { children: ReactNode }) {
   const userId = guest ? null : session?.user?.id ?? null;
   const signedIn = !!session?.user;
   const guestEvent = useMemo<Event | null>(() => guest ? { name: guest.name, eventCode: guest.eventCode, region: `${guest.competitionType} ${guest.year}` } : null, [guest]);
-  const { currentYear, competitionType, isInitialized } = useGameConfig();
+  const { currentYear, competitionType, isInitialized, setCompetitionType, setCurrentYear } = useGameConfig();
   const [events, setEvents] = useState<Event[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -178,7 +180,7 @@ export function EventProvider({ children }: { children: ReactNode }) {
 
         try {
           const customResponse = await fetch(
-            `/api/events/custom-events?year=${currentYear}`,
+            `/api/events/custom-events?year=${currentYear}&competitionType=${competitionType}`,
           );
           answered = true;
           if (customResponse.ok) {
@@ -191,6 +193,8 @@ export function EventProvider({ children }: { children: ReactNode }) {
                 ? `${customEvent.location}${customEvent.region ? ", " + customEvent.region : ""}`
                 : `Custom Event: ${customEvent.year}`,
               eventCode: customEvent.eventCode,
+              isCustom: true,
+              matchCount: customEvent.matchCount,
             }));
             customOk = true;
           }
@@ -265,6 +269,15 @@ export function EventProvider({ children }: { children: ReactNode }) {
     events: guestEvent ? [guestEvent] : signedIn ? events : [],
     selectedEvent: guestEvent ?? (signedIn ? selectedEvent : null),
     setSelectedEvent,
+    switchToEvent: (event, scope) => {
+      if (guest) return;
+      // Persist before changing scope so the destination fetch restores this
+      // event instead of choosing the first event in its response.
+      localStorage.setItem("selectedEvent", JSON.stringify(event));
+      setSelection({ scopeKey: `${scope.competitionType}:${scope.year}`, event });
+      setCompetitionType(scope.competitionType);
+      setCurrentYear(scope.year);
+    },
     setEvents,
     isLoading:
       guest ? false : signedIn

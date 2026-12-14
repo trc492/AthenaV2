@@ -122,6 +122,10 @@ export async function PUT(request: NextRequest) {
     );
     if (!parsed.success) return invalidEvent(parsed.error);
     const { eventCode, ...fields } = parsed.data;
+    const originalCode = request.nextUrl.searchParams.get("eventCode");
+    if (originalCode && originalCode !== eventCode) {
+      return NextResponse.json({ error: "Event codes cannot be changed after creation" }, { status: 400 });
+    }
     const updates = fields as unknown as Partial<CustomEvent>;
 
     const service = getDbService();

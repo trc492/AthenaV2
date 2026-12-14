@@ -8,6 +8,7 @@ import {
 } from "@/lib/api/ftcevents";
 import { TbaMatch } from "@/lib/api/tba-types";
 import { parseEventRequest } from "@/lib/server/event-request";
+import { getDbService } from "@/lib/server/db-service";
 
 export async function GET(
   request: NextRequest,
@@ -23,6 +24,11 @@ export async function GET(
 
     if (!eventCode) {
       return NextResponse.json({ error: "Missing eventCode" }, { status: 400 });
+    }
+
+    const customEvent = await getDbService().getCustomEvent(eventCode, competitionType);
+    if (customEvent) {
+      return NextResponse.json({ matches: [], totalMatches: customEvent.matchCount ?? 0, qualMatchesCount: customEvent.matchCount ?? 0, qualificationSchedule: [] });
     }
 
     if (competitionType === "FTC") {
