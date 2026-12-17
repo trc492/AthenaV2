@@ -424,7 +424,7 @@ export function EventSwitcher() {
                   {isCustomEvent(event.eventCode) && (
                     <div className="absolute right-2 top-1/2 -translate-y-1/2 flex gap-1">
                       <PermissionGuard
-                        permission={PERMISSIONS.CONFIGURE_EVENTS}
+                        permission={PERMISSIONS.MANAGE_EVENT_SETTINGS}
                       >
                         <Button
                           variant="ghost"
@@ -439,7 +439,7 @@ export function EventSwitcher() {
                         </Button>
                       </PermissionGuard>
                       <PermissionGuard
-                        permission={PERMISSIONS.CONFIGURE_EVENTS}
+                        permission={PERMISSIONS.MANAGE_EVENT_SETTINGS}
                       >
                         <Button
                           variant="ghost"
@@ -457,18 +457,20 @@ export function EventSwitcher() {
                   )}
                 </div>
               ))}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                className="gap-2 p-2"
-                onClick={() => setAddEventDialogOpen(true)}
-              >
-                <div className="flex size-6 items-center justify-center rounded-md border bg-transparent">
-                  <Plus className="size-4" />
-                </div>
-                <div className="text-muted-foreground font-medium">
-                  Add event
-                </div>
-              </DropdownMenuItem>
+              <PermissionGuard permission={PERMISSIONS.MANAGE_EVENT_SETTINGS}>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="gap-2 p-2"
+                  onClick={() => setAddEventDialogOpen(true)}
+                >
+                  <div className="flex size-6 items-center justify-center rounded-md border bg-transparent">
+                    <Plus className="size-4" />
+                  </div>
+                  <div className="text-muted-foreground font-medium">
+                    Add event
+                  </div>
+                </DropdownMenuItem>
+              </PermissionGuard>
             </DropdownMenuContent>
           </DropdownMenu>
         </SidebarMenuItem>

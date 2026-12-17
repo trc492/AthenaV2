@@ -29,7 +29,7 @@ import { ScoutSelector } from "@/components/scout-selector";
 import { FieldDrawingCanvas } from "@/components/forms/field-drawing-canvas";
 import { useFormDraft } from "@/hooks/use-form-draft";
 import { draftKey, draftOwner, sameFormValues } from "@/lib/form-drafts";
-import { driveTrainSlug, normalizeDriveTrain, type PitEntry } from "@/lib/types";
+import { driveTrainSlug, normalizeDriveTrain, type PitEntry, type ScoutingEventScope } from "@/lib/types";
 import type {
   DynamicPitData,
   PitScoutingFieldDefinition,
@@ -45,8 +45,11 @@ export function DynamicPitScoutForm() {
   const hasGameConfig = !!gameConfig;
   const { competitionType, currentYear } = useGameConfig();
   const selectedEvent = useSelectedEvent();
-  const eventTeamNumbers = useEventTeamNumbers();
-  const { loading: teamsLoading } = useEventTeams();
+  // An edited entry may belong to another event than the sidebar's (e.g. after a transfer).
+  const [editScope, setEditScope] = useState<ScoutingEventScope | null>(null);
+  const teamScope = editId ? editScope ?? { year: currentYear, competitionType } : undefined;
+  const eventTeamNumbers = useEventTeamNumbers(teamScope);
+  const { loading: teamsLoading } = useEventTeams(teamScope);
   const { teamNumbers: unscoutedTeamNumbers, loading: unscoutedLoading } =
     useUnscoutedEventTeamNumbers();
   const [selectedScoutId, setSelectedScoutId] = useState<string | null>(null);
@@ -173,6 +176,7 @@ export function DynamicPitScoutForm() {
         };
 
         setFormData(populatedData);
+        setEditScope({ eventCode: entry.eventCode, year: entry.year, competitionType: entry.competitionType });
         setIsEditMode(true);
         setEditingEntryId(entry.id ?? null);
 
@@ -335,14 +339,10 @@ export function DynamicPitScoutForm() {
           body: JSON.stringify({
             id: editingEntryId,
             teamNumber,
-            year: currentYear,
-            competitionType: competitionType,
             driveTrain,
             weight: dimension(formData.weight),
             length: dimension(formData.length),
             width: dimension(formData.width),
-            eventName: selectedEvent?.name || "Unknown Event",
-            eventCode: selectedEvent?.eventCode || "Unknown Code",
             notes: formData.notes || "",
             autoDrawing: formData.autoDrawing || "",
             gameSpecificData: {

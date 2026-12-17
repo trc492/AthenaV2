@@ -1,3 +1,4 @@
+import { scoutingContract } from "../helpers/scouting-contract";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { MariaDbDatabaseService } from "@/db/mariadb-database-service";
@@ -79,6 +80,7 @@ function match(eventCode: string, overrides: Partial<MatchEntry> = {}): MatchEnt
 }
 
 describe(`${provider} real database persistence`, () => {
+  scoutingContract(() => service);
   it("upgrades required pit measurements without losing existing values", async () => {
     const measured = pit("schema-upgrade", { weight: 120, length: 30, width: 28 });
     const id = await service.addPitEntry(measured);

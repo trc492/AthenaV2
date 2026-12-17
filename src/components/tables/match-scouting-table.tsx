@@ -59,5 +59,5 @@ const columns: ColumnDef<ScoutingTableFeatures, MatchEntry>[] = [
 ];
 
 export const MatchScoutingTable = memo(function MatchScoutingTable(props: ScoutingTableProps<MatchEntry>) {
-  return <ScoutingTable {...props} columns={columns} emptyMessage="No match scouting data found." />;
+  return <ScoutingTable {...props} kind="match" columns={columns} emptyMessage="No match scouting data found." />;
 });

@@ -1,7 +1,7 @@
 import { ScoutingError } from "@/lib/server/scouting-service";
 import { sqlUsers } from "./sql-users";
 import { sqlGuestLinks } from "./sql-guest-links";
-import type { GuestLinkRecord } from "@/lib/types";
+import { transferCorrections, type EntryTransfer, type GuestLinkRecord } from "@/lib/types";
 import {
   DatabaseService,
   PitEntry,
@@ -40,7 +40,13 @@ import {
 } from "./row-mappers";
 
 /** Bump whenever initializeTables() changes so existing databases re-run it once. */
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
+
+/** An edit that moves an entry onto another entry's team/match slot hits the unique constraint. */
+function rethrowDuplicateEdit(error: unknown): never {
+  if ([2601, 2627].includes(getDriverErrorNumber(error) ?? 0)) throw new ScoutingError(409, "Another scouting entry already exists for that team and match at this event");
+  throw error;
+}
 
 export class AzureSqlDatabaseService implements DatabaseService {
   readonly users = sqlUsers(this.query.bind(this), "azuresql");
@@ -315,6 +321,9 @@ export class AzureSqlDatabaseService implements DatabaseService {
       // The marker table predates this check or the database is new.
     }
     await this.initializeTables(pool);
+    for (const table of ["pitEntries", "matchEntries"]) {
+      await pool.request().query(`IF COL_LENGTH('${table}', 'transferHistory') IS NULL ALTER TABLE ${table} ADD transferHistory NVARCHAR(MAX) NULL`);
+    }
     await pool.request().input("version", SCHEMA_VERSION).query(`
       IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='athenaSchema' AND xtype='U')
       CREATE TABLE athenaSchema (version INT NOT NULL);
@@ -750,6 +759,37 @@ export class AzureSqlDatabaseService implements DatabaseService {
     return result.recordset.map(toPitEntry);
   }
 
+  async transferScoutingEntry(kind: "match" | "pit", id: number, transfer: EntryTransfer): Promise<void> {
+    const table = kind === "match" ? "matchEntries" : "pitEntries";
+    const pool = await this.getPool();
+    const mssql = await import("mssql");
+    const corrections = transferCorrections(transfer);
+    try {
+      const request = pool.request()
+        .input("id", mssql.Int, id)
+        .input("eventCode", mssql.NVarChar, transfer.to.eventCode)
+        .input("eventName", mssql.NVarChar, transfer.to.eventName)
+        .input("transfer", mssql.NVarChar(mssql.MAX), JSON.stringify(transfer))
+        .input("oldEvent", mssql.NVarChar, transfer.from.eventCode ?? "")
+        .input("year", mssql.Int, transfer.from.year)
+        .input("competitionType", mssql.NVarChar, transfer.from.competitionType);
+      for (const change of corrections) {
+        const type = change.field === "alliance" ? mssql.NVarChar : mssql.Int;
+        request.input(`to_${change.field}`, type, change.to).input(`from_${change.field}`, type, change.from);
+      }
+      // Corrected fields must still hold their old values, or a concurrent edit would be overwritten.
+      const result = await request.query(`UPDATE ${table} SET eventCode = @eventCode, eventName = @eventName,
+          ${corrections.map(({ field }) => `${field} = @to_${field}, `).join("")}
+          transferHistory = JSON_MODIFY(COALESCE(transferHistory, '[]'), 'append $', JSON_QUERY(@transfer))
+          WHERE id = @id AND COALESCE(eventCode, '') = @oldEvent AND year = @year AND competitionType = @competitionType
+          ${corrections.map(({ field }) => `AND (${field} = @from_${field} OR (${field} IS NULL AND @from_${field} IS NULL))`).join(" ")}`);
+      if (result.rowsAffected[0] !== 1) throw new ScoutingError(409, "Entry changed before transfer; reload and try again");
+    } catch (error) {
+      if ([2601, 2627].includes(getDriverErrorNumber(error) ?? 0)) throw new ScoutingError(409, "A scouting entry already exists at the destination");
+      throw error;
+    }
+  }
+
   async updatePitEntry(id: number, updates: Partial<PitEntry>): Promise<void> {
     const pool = await this.getPool();
     const mssql = await import("mssql");
@@ -807,7 +847,7 @@ export class AzureSqlDatabaseService implements DatabaseService {
 
     if (setParts.length > 0) {
       const query = `UPDATE pitEntries SET ${setParts.join(", ")} WHERE id = @id`;
-      await request.query(query);
+      await request.query(query).catch(rethrowDuplicateEdit);
     }
   }
 
@@ -1020,7 +1060,7 @@ export class AzureSqlDatabaseService implements DatabaseService {
 
     if (setParts.length > 0) {
       const query = `UPDATE matchEntries SET ${setParts.join(", ")} WHERE id = @id`;
-      await request.query(query);
+      await request.query(query).catch(rethrowDuplicateEdit);
     }
   }
 

@@ -46,6 +46,20 @@ export const createMatchSchema = matchFields.extend({ scoutingForUserId });
 export const updatePitSchema = pitFields.partial().extend({ id: z.number().int().positive() }).strict();
 export const updateMatchSchema = matchFields.partial().extend({ id: z.number().int().positive() }).strict();
 
+export const transferEntrySchema = z.object({
+  id: z.number().int().positive(),
+  destination: z.object({
+    eventCode: z.string().trim().min(1).max(120),
+    year: common.year,
+    competitionType: common.competitionType,
+  }).strict(),
+  corrections: matchFields
+    .pick({ teamNumber: true, matchNumber: true, alliance: true, alliancePosition: true })
+    .partial()
+    .strict()
+    .optional(),
+}).strict();
+
 export async function parseScoutingBody<T>(request: Request, schema: z.ZodType<T>): Promise<
   | { data: T; error: null }
   | { data: null; error: NextResponse }

@@ -31,5 +31,5 @@ const columns: ColumnDef<ScoutingTableFeatures, PitEntry>[] = [
 ];
 
 export function PitScoutingTable(props: ScoutingTableProps<PitEntry>) {
-  return <ScoutingTable {...props} columns={columns} emptyMessage="No pit scouting data found." />;
+  return <ScoutingTable {...props} kind="pit" columns={columns} emptyMessage="No pit scouting data found." />;
 }

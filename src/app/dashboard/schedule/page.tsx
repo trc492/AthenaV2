@@ -44,6 +44,7 @@ import { toast } from "sonner";
 import { MatchAssignmentRow, ActiveScoutCheckbox } from "@/components/schedule/schedule-rows";
 import { useMatchScheduleTeams } from "@/hooks/use-match-schedule-teams";
 import { flatCards } from "@/lib/utils";
+import { hasAnyPermission, hasPermission, PERMISSIONS } from "@/lib/auth/roles";
 import { autoAssignMatches, computeUserWorkload, hasPreferredPartnerInMatch as hasPartnerInMatch, type UserWithPartners, type DisplayBlock, type MatchAssignment } from "@/lib/schedule/assignments";
 
 // Six selects per match: rendering all ~100 at once makes the page unusably long.
@@ -56,6 +57,10 @@ export default function SchedulePage() {
 }
 
 function ScoutSchedulePage() {
+  const role = useSession().data?.user?.role ?? null;
+  // Mirrors /api/scouting/schedule/assignments: POST needs create or edit, DELETE needs delete.
+  const canEdit = hasAnyPermission(role, [PERMISSIONS.CREATE_SCHEDULE, PERMISSIONS.EDIT_SCHEDULE]);
+  const canReset = hasPermission(role, PERMISSIONS.DELETE_SCHEDULE);
   const { getTeamsForMatch } = useMatchScheduleTeams();
   const {
     users,
@@ -688,11 +693,15 @@ function ScoutSchedulePage() {
         <h1 className="text-[44px] font-bold leading-[0.95] tracking-[-0.04em]">Schedule</h1>
         <span className="text-muted-foreground">
           {matchCount > 0 ? `${matchCount} quals` : "No match count yet"}
-          {blocks.length > 0 && ` · ${blocks.length} virtual groups`} · select scouts, fill assignments, then save
+          {blocks.length > 0 && ` · ${blocks.length} virtual groups`}{canEdit && " · select scouts, fill assignments, then save"}
         </span>
       </header>
 
-      {blocks.length === 0 && (
+      {blocks.length === 0 && !canEdit && (
+        <p className="text-muted-foreground">No assignments have been set up for this event yet.</p>
+      )}
+
+      {blocks.length === 0 && canEdit && (
         <>
           <Card>
             <CardHeader>
@@ -824,7 +833,7 @@ function ScoutSchedulePage() {
             ))}
           </section>
 
-          <Collapsible defaultOpen={true}>
+          {canEdit && <Collapsible defaultOpen={true}>
             <Card>
               <CardHeader>
                 <CollapsibleTrigger className="group w-full text-left">
@@ -883,7 +892,7 @@ function ScoutSchedulePage() {
                 </CardContent>
               </CollapsibleContent>
             </Card>
-          </Collapsible>
+          </Collapsible>}
 
           <Card>
             <CardHeader>
@@ -901,21 +910,23 @@ function ScoutSchedulePage() {
                   <Badge variant="default" className="text-sm px-3 py-1">
                     {blocks.length} virtual groups
                   </Badge>
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={() => setShowResetDialog(true)}
-                    className="gap-2"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                    Reset
-                  </Button>
+                  {canReset && (
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => setShowResetDialog(true)}
+                      className="gap-2"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                      Reset
+                    </Button>
+                  )}
                 </div>
               </div>
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
-                <Collapsible
+                {canEdit && <Collapsible
                   open={showGroupTemplates}
                   onOpenChange={setShowGroupTemplates}
                 >
@@ -1026,7 +1037,7 @@ function ScoutSchedulePage() {
                       )}
                     </CollapsibleContent>
                   </div>
-                </Collapsible>
+                </Collapsible>}
 
                 <div className="flex flex-wrap items-end gap-3">
                   <div className="space-y-2">
@@ -1068,6 +1079,7 @@ function ScoutSchedulePage() {
                         getAvailableUsersForMatchSlot
                       }
                       setLocalMatchScout={setLocalMatchScout}
+                      disabled={!canEdit}
                     />
                   ))}
                 </div>
@@ -1120,7 +1132,7 @@ function ScoutSchedulePage() {
         </>
       )}
 
-        {hasUnsavedChanges && (
+        {canEdit && hasUnsavedChanges && (
           <div className="sticky bottom-4 z-20 flex flex-wrap items-center justify-end gap-2 rounded-xl border bg-background p-3 shadow-lg">
             <Badge variant="outline" className="text-chart-5 border-chart-5">
               Unsaved Changes

@@ -37,11 +37,15 @@ import { MatchEntry } from "@/lib/types";
 import { useGameConfig } from "@/hooks/use-game-config";
 import { useScoutingEntries } from "@/hooks/use-scouting-entries";
 import { useEventConfig } from "@/hooks/use-event-config";
+import { hasPermission, PERMISSIONS } from "@/lib/auth/roles";
 
 export default function MatchScoutingPage() {
   const router = useRouter();
   const { data: session } = useSession();
   const isGuest = !!session?.guestEvent;
+  const role = session?.user?.role ?? null;
+  const canExport = hasPermission(role, PERMISSIONS.EXPORT_DATA);
+  const canAdd = isGuest ? !!session?.guestEvent?.canAddScouting : hasPermission(role, PERMISSIONS.CREATE_MATCH_SCOUTING);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [entryToDelete, setEntryToDelete] = useState<number | null>(null);
   const [entriesToDelete, setEntriesToDelete] = useState<number[]>([]);
@@ -196,7 +200,7 @@ export default function MatchScoutingPage() {
           )}
         </div>
         <div className="flex items-center gap-2 md:justify-end">
-          {!isGuest && <DropdownMenu>
+          {canExport && <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline">
                 <Download className="mr-2 h-4 w-4" />
@@ -216,7 +220,7 @@ export default function MatchScoutingPage() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>}
-          {(!isGuest || session?.guestEvent?.canAddScouting) && <Button onClick={() => window.open("/scout/matchscout", "_blank")}>
+          {canAdd && <Button onClick={() => window.open("/scout/matchscout", "_blank")}>
             <Plus className="mr-2 h-4 w-4" />
             Add New Entry
           </Button>}
@@ -287,6 +291,7 @@ export default function MatchScoutingPage() {
             <MatchScoutingTable
               data={matchEntries}
               onEdit={handleEdit}
+              onTransferred={refetch}
               onDelete={handleDelete}
               onDeleteSelected={isGuest ? undefined : handleDeleteSelected}
             />

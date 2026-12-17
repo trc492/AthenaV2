@@ -17,6 +17,7 @@ import { useEventConfig } from "@/hooks/use-event-config";
 import { useOffline } from "@/hooks/use-offline";
 import { useScoutingAssignment } from "@/hooks/use-scouting-assignment";
 import { useSession } from "next-auth/react";
+import { hasPermission, PERMISSIONS } from "@/lib/auth/roles";
 
 const subscribeToLocalStorage = () => () => undefined;
 
@@ -31,6 +32,9 @@ const row = "border-b border-border/60";
 export default function Page() {
   const { data: session } = useSession();
   const isGuest = !!session?.guestEvent;
+  const role = session?.user?.role ?? null;
+  const canMatchScout = hasPermission(role, PERMISSIONS.CREATE_MATCH_SCOUTING);
+  const canPitScout = hasPermission(role, PERMISSIONS.CREATE_PIT_SCOUTING);
   const { selectedEvent, isLoading: eventLoading } = useEventConfig();
   const { stats, loading, error } = useDashboardStats();
   const { isOnline, pendingCount, syncInProgress } = useOffline();
@@ -121,16 +125,20 @@ export default function Page() {
             {nextLine && ` · ${nextLine}`}
           </span>
         </div>
-        {!isGuest && (
+        {!isGuest && (canPitScout || canMatchScout) && (
           <div className="flex flex-wrap gap-2">
-            <Button asChild variant="outline" className="h-10 rounded-full px-4">
-              <Link href="/scout/pitscout">Pit scouting</Link>
-            </Button>
-            <Button asChild className="h-10 rounded-full px-4">
-              <Link href="/scout/matchscout">
-                {nextAssignment ? `Start scouting Q${nextAssignment.matchNumber}` : "Start match scouting"}
-              </Link>
-            </Button>
+            {canPitScout && (
+              <Button asChild variant="outline" className="h-10 rounded-full px-4">
+                <Link href="/scout/pitscout">Pit scouting</Link>
+              </Button>
+            )}
+            {canMatchScout && (
+              <Button asChild className="h-10 rounded-full px-4">
+                <Link href="/scout/matchscout">
+                  {nextAssignment ? `Start scouting Q${nextAssignment.matchNumber}` : "Start match scouting"}
+                </Link>
+              </Button>
+            )}
           </div>
         )}
       </header>

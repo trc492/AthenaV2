@@ -2,6 +2,7 @@ import { createHash, randomInt, randomUUID } from "node:crypto";
 import type { CompetitionType, CustomEvent, DatabaseService, GuestLinkRecord, MatchEntry, Picklist, PicklistEntry, PicklistNote, PitEntry, ScheduleAssignmentChange, ScheduleAssignmentRecord, ScheduleAssignmentScope, UserCredentials, UserRecord, UserStore, UserUpdates } from "@/lib/types";
 import type { Document, DocumentStore } from "./document-store";
 import { ScoutingError } from "@/lib/server/scouting-service";
+import { transferCorrections, type EntryTransfer } from "@/lib/types";
 
 const usernameKey = (username: string) => `username-${createHash("sha256").update(username.toLowerCase()).digest("hex")}`;
 const userKey = (id: string) => `user-${id}`;
@@ -46,6 +47,47 @@ const assignmentSignature = (rows: ScheduleAssignmentRecord[]) => JSON.stringify
 export class DocumentDatabaseService implements DatabaseService {
   constructor(protected readonly store: DocumentStore) {}
   checkConnection() { return this.store.checkConnection(); }
+
+  async transferScoutingEntry(kind: "match" | "pit", id: number, transfer: EntryTransfer): Promise<void> {
+    const collection = kind === "match" ? "matchEntries" : "pitEntries";
+    const source = (await this.store.list(collection, { numericId: id }))[0];
+    if (!source) throw new ScoutingError(404, "Entry not found");
+    const corrections = transferCorrections(transfer);
+    await this.rewriteEntry(collection, source, (current) => {
+      if (current.eventCode !== transfer.from.eventCode || current.year !== transfer.from.year || current.competitionType !== transfer.from.competitionType ||
+        corrections.some(({ field, from }) => (current[field] ?? null) !== from)) {
+        throw new ScoutingError(409, "Entry changed before transfer; reload and try again");
+      }
+      return {
+        ...current, ...transfer.to,
+        ...Object.fromEntries(corrections.map(({ field, to }) => [field, to])),
+        transferHistory: [...(current.transferHistory as EntryTransfer[] ?? []), transfer],
+      };
+    }, "A scouting entry already exists at the destination");
+  }
+
+  /**
+   * Rewrite one entry. When its slot identity changes it moves to the new slot key, so the key
+   * keeps blocking concurrent duplicates; a slot still held by an entry that was edited away
+   * leaves this one under its old key, as addEntry does.
+   */
+  private async rewriteEntry(collection: string, source: { key: string; data: Document }, change: (current: Document) => Document, duplicate?: string) {
+    const planned = change(source.data);
+    const target = planned.eventCode && identity(planned) !== identity(source.data) ? slotKey(collection, planned) : source.key;
+    await this.store.transact(collection, [...new Set([source.key, target])], (docs) => {
+      const current = docs.get(source.key);
+      if (!current) throw new ScoutingError(404, "Entry not found");
+      const next = { ...change(current), updated_at: now() };
+      if (identity(next) !== identity(planned)) throw new ScoutingError(409, "Entry changed during the update; reload and try again");
+      const holder = target === source.key ? undefined : docs.get(target);
+      if (holder && identity(holder) === identity(next)) {
+        throw new ScoutingError(409, duplicate ?? slotTaken(next as unknown as Omit<MatchEntry, "id">));
+      }
+      return holder || target === source.key
+        ? new Map([[source.key, next]])
+        : new Map<string, Document | null>([[source.key, null], [target, next]]);
+    });
+  }
 
   readonly users: UserStore = {
     list: async (includeInactive = false) => (await this.store.list("users", { recordType: "user" })).map((d) => profile(d.data)).filter((u) => includeInactive || !u.deactivatedAt).sort((a, b) => a.name.localeCompare(b.name)),
@@ -227,6 +269,14 @@ export class DocumentDatabaseService implements DatabaseService {
       });
     }
   }
+  /** Scouting edits may change team or match, which moves the entry to its new slot key. */
+  private async updateEntry(collection: string, id: number, updates: object) {
+    const safe = { ...updates } as Document;
+    for (const field of ["id", "numericId", "created_at"]) delete safe[field];
+    for (const doc of await this.store.list(collection, { numericId: id })) {
+      await this.rewriteEntry(collection, doc, (current) => ({ ...current, ...safe }));
+    }
+  }
   private async remove(collection: string, filters: Document) {
     for (const doc of await this.store.list(collection, filters)) await this.store.remove(collection, doc.key);
   }
@@ -235,13 +285,13 @@ export class DocumentDatabaseService implements DatabaseService {
   getPitEntryById(id: number) { return this.one<PitEntry>("pitEntries", { numericId: id }); }
   getMatchEntryById(id: number) { return this.one<MatchEntry>("matchEntries", { numericId: id }); }
   getAllPitEntries(year?: number, eventCode?: string, competitionType?: CompetitionType) { return this.rows<PitEntry>("pitEntries", { year, eventCode, competitionType }); }
-  updatePitEntry(id: number, updates: Partial<PitEntry>) { return this.update("pitEntries", { numericId: id }, updates); }
+  updatePitEntry(id: number, updates: Partial<PitEntry>) { return this.updateEntry("pitEntries", id, updates); }
   deletePitEntry(id: number) { return this.remove("pitEntries", { numericId: id }); }
   async checkPitScoutExists(teamNumber: number, eventCode: string, year: number, competitionType: CompetitionType) { return !!await this.one("pitEntries", { teamNumber, eventCode, year, competitionType }); }
   addMatchEntry(entry: Omit<MatchEntry, "id">) { return this.addEntry("matchEntries", entry); }
   getMatchEntries(teamNumber: number, year?: number, competitionType?: CompetitionType) { return this.rows<MatchEntry>("matchEntries", { teamNumber, year, competitionType }); }
   getAllMatchEntries(year?: number, eventCode?: string, competitionType?: CompetitionType) { return this.rows<MatchEntry>("matchEntries", { year, eventCode, competitionType }); }
-  updateMatchEntry(id: number, updates: Partial<MatchEntry>) { return this.update("matchEntries", { numericId: id }, updates); }
+  updateMatchEntry(id: number, updates: Partial<MatchEntry>) { return this.updateEntry("matchEntries", id, updates); }
   deleteMatchEntry(id: number) { return this.remove("matchEntries", { numericId: id }); }
   async checkMatchScoutExists(teamNumber: number, matchNumber: number, eventCode: string, year: number, competitionType: CompetitionType) { return !!await this.one("matchEntries", { teamNumber, matchNumber, eventCode, year, competitionType }); }
   addCustomEvent(event: Omit<CustomEvent, "id">) { return this.add("customEvents", event); }

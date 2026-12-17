@@ -1,3 +1,4 @@
+import { scoutingContract } from "../helpers/scouting-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Document } from "@/db/document-store";
 import type { DatabaseService, MatchEntry } from "@/lib/types";
@@ -171,6 +172,7 @@ beforeEach(() => {
 
 for (const provider of ["firebase", "cosmos"] as const) describe(`${provider} SDK adapter integration`, () => {
   let service: DatabaseService;
+  scoutingContract(() => service);
   beforeEach(() => { service = provider === "firebase" ? new FirebaseDatabaseService(firebaseConfig) : new CosmosDatabaseService(cosmosConfig); });
   it("round-trips scouting and picklist records through the SDK with numeric IDs", async () => {
     await service.checkConnection!();

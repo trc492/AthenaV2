@@ -1,7 +1,7 @@
 import { ScoutingError } from "@/lib/server/scouting-service";
 import { sqlUsers } from "./sql-users";
 import { sqlGuestLinks } from "./sql-guest-links";
-import type { GuestLinkRecord } from "@/lib/types";
+import { transferCorrections, type EntryTransfer, type GuestLinkRecord } from "@/lib/types";
 import {
   DatabaseService,
   PitEntry,
@@ -53,7 +53,13 @@ type SqlParam = string | number | boolean | Date | Buffer | null;
 type Row<T> = T & RowDataPacket;
 
 /** Bump whenever initializeTables() changes so existing databases re-run it once. */
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
+
+/** An edit that moves an entry onto another entry's team/match slot hits the unique constraint. */
+function rethrowDuplicateEdit(error: unknown): never {
+  if (getDriverErrorCode(error) === "ER_DUP_ENTRY") throw new ScoutingError(409, "Another scouting entry already exists for that team and match at this event");
+  throw error;
+}
 
 /**
  * JSON requests and imports carry dates as ISO strings, while mysql2 expects a
@@ -159,6 +165,9 @@ export class MariaDbDatabaseService implements DatabaseService {
       // The marker table predates this check or the database is new.
     }
     await this.initializeTables(pool);
+    for (const table of ["pitEntries", "matchEntries"]) {
+      await pool.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS transferHistory LONGTEXT NULL`);
+    }
     await pool.query(
       `CREATE TABLE IF NOT EXISTS athenaSchema (version INT NOT NULL) ENGINE=InnoDB`,
     );
@@ -632,6 +641,26 @@ export class MariaDbDatabaseService implements DatabaseService {
     return rows.map(toPitEntry);
   }
 
+  async transferScoutingEntry(kind: "match" | "pit", id: number, transfer: EntryTransfer): Promise<void> {
+    const table = kind === "match" ? "matchEntries" : "pitEntries";
+    const corrections = transferCorrections(transfer);
+    const pool = await this.getPool();
+    try {
+      // Corrected fields must still hold their old values, or a concurrent edit would be overwritten.
+      const [result] = await pool.execute<ResultSetHeader>(
+        `UPDATE ${table} SET eventCode = ?, eventName = ?, ${corrections.map(({ field }) => `${field} = ?, `).join("")}
+         transferHistory = JSON_ARRAY_APPEND(COALESCE(transferHistory, '[]'), '$', JSON_EXTRACT(?, '$'))
+         WHERE id = ? AND COALESCE(eventCode, '') = ? AND year = ? AND competitionType = ?${corrections.map(({ field }) => ` AND ${field} <=> ?`).join("")}`,
+        [transfer.to.eventCode, transfer.to.eventName, ...corrections.map((change) => change.to), JSON.stringify(transfer), id,
+         transfer.from.eventCode ?? "", transfer.from.year, transfer.from.competitionType, ...corrections.map((change) => change.from)],
+      );
+      if (result.affectedRows !== 1) throw new ScoutingError(409, "Entry changed before transfer; reload and try again");
+    } catch (error) {
+      if (getDriverErrorCode(error) === "ER_DUP_ENTRY") throw new ScoutingError(409, "A scouting entry already exists at the destination");
+      throw error;
+    }
+  }
+
   async updatePitEntry(id: number, updates: Partial<PitEntry>): Promise<void> {
     const pool = await this.getPool();
     const setParts: string[] = [];
@@ -684,7 +713,7 @@ export class MariaDbDatabaseService implements DatabaseService {
     if (setParts.length === 0) return;
     const sql = `UPDATE pitEntries SET ${setParts.join(", ")} WHERE id = ?`;
     params.push(id);
-    await pool.execute(sql, params);
+    await pool.execute(sql, params).catch(rethrowDuplicateEdit);
   }
 
   async deletePitEntry(id: number): Promise<void> {
@@ -837,7 +866,7 @@ export class MariaDbDatabaseService implements DatabaseService {
     if (setParts.length === 0) return;
     const sql = `UPDATE matchEntries SET ${setParts.join(", ")} WHERE id = ?`;
     params.push(id);
-    await pool.execute(sql, params);
+    await pool.execute(sql, params).catch(rethrowDuplicateEdit);
   }
 
   async deleteMatchEntry(id: number): Promise<void> {

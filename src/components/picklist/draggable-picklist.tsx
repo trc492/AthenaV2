@@ -24,6 +24,8 @@ import { useGameConfig } from "@/hooks/use-game-config";
 import { useEventTeams } from "@/hooks/use-event-teams";
 import { DeleteConfirmationDialog } from "@/components/delete-confirmation-dialog";
 import { toast } from "sonner";
+import { useSession } from "next-auth/react";
+import { hasPermission, PERMISSIONS } from "@/lib/auth/roles";
 
 interface DraggablePicklistProps {
   eventCode: string;
@@ -74,6 +76,8 @@ export function DraggablePicklist({
   competitionType,
   ownTeamNumber = 492,
 }: DraggablePicklistProps) {
+  // Every picklist and note write route requires EDIT_PICKLIST.
+  const canEdit = hasPermission(useSession().data?.user?.role ?? null, PERMISSIONS.EDIT_PICKLIST);
   const [expandedTeams, setExpandedTeams] = useState<Set<number>>(new Set());
   const [teamNotes, setTeamNotes] = useState<Record<number, string>>({});
   const [showResetDialog, setShowResetDialog] = useState(false);
@@ -597,13 +601,15 @@ export function DraggablePicklist({
         >
           <div className={`border-b border-border/60 ${rank === 1 && listType === "1stPick" ? "bg-accent" : ""}`}>
             <div className="flex w-full items-center gap-2.5 py-2 tabular-nums">
-              <button
-                type="button"
-                aria-label={`Drag to reorder ${teamNumber}`}
-                className="sortable-handle flex-shrink-0 cursor-grab rounded p-1 text-muted-foreground active:cursor-grabbing"
-              >
-                <GripVertical className="h-4 w-4" />
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  aria-label={`Drag to reorder ${teamNumber}`}
+                  className="sortable-handle flex-shrink-0 cursor-grab rounded p-1 text-muted-foreground active:cursor-grabbing"
+                >
+                  <GripVertical className="h-4 w-4" />
+                </button>
+              )}
               {rank !== null && (
                 <span className="w-6 flex-shrink-0 font-mono text-xs text-muted-foreground">
                   {String(rank).padStart(2, "0")}
@@ -661,13 +667,15 @@ export function DraggablePicklist({
                     onChange={(e) =>
                       handleNoteChange(teamNumber, e.target.value)
                     }
-                    placeholder="Add notes about this team..."
+                    placeholder={canEdit ? "Add notes about this team..." : "No notes"}
+                    readOnly={!canEdit}
                     className="min-h-20 bg-card text-foreground"
                     onClick={(e) => e.stopPropagation()}
                   />
-                  <span className="text-xs">Auto-saves after you stop typing</span>
+                  {canEdit && <span className="text-xs">Auto-saves after you stop typing</span>}
                 </label>
                 <div className="flex flex-wrap gap-2">
+                  {canEdit && <>
                   {listType !== "1stPick" && (
                     <Button size="sm" variant="outline" className="rounded-full" onClick={() => moveTeam(teamNumber, listType, "1stPick")}>
                       Set 1st pick
@@ -724,6 +732,7 @@ export function DraggablePicklist({
                       Allow picking
                     </Button>
                   )}
+                  </>}
                   <Button asChild size="sm" variant="ghost" className="rounded-full">
                     <Link href={`/dashboard/team/${teamNumber}`}>Open team page →</Link>
                   </Button>
@@ -772,6 +781,7 @@ export function DraggablePicklist({
     put: true as const,
   };
   const sortableProps = {
+    disabled: !canEdit,
     group: sortableGroupOptions,
     animation: 200,
     handle: ".sortable-handle",
@@ -824,7 +834,7 @@ export function DraggablePicklist({
   return (
     <div className="flex flex-col gap-9">
       {header(
-        <div className="flex flex-col items-end gap-2">
+        canEdit && <div className="flex flex-col items-end gap-2">
           <div className="flex gap-2">
             {showInitialize ? (
               <Button className="h-10 rounded-full px-4" onClick={initializePicklists}>
@@ -855,7 +865,9 @@ export function DraggablePicklist({
         <div className="rounded-lg border border-dashed p-8 text-center">
           <p className="font-medium">No picklist for this event yet</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Initialize it to get empty first-pick and second-pick lists, then drag teams in from Unlisted.
+            {canEdit
+              ? "Initialize it to get empty first-pick and second-pick lists, then drag teams in from Unlisted."
+              : "A lead scout can start one for this event."}
           </p>
         </div>
       )}

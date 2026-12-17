@@ -24,7 +24,36 @@ export const driveTrainSlug = (value: string) =>
 type GameScalar = number | string | boolean;
 type GameValue = GameScalar | GameScalar[];
 
+export interface ScoutingEventScope {
+  eventCode?: string;
+  eventName?: string;
+  year: number;
+  competitionType: CompetitionType;
+}
+
+/** Slot fields a lead may fix while moving an entry (autofill can pick the wrong match or team). */
+export const CORRECTABLE_FIELDS = ["teamNumber", "matchNumber", "alliance", "alliancePosition"] as const;
+export type CorrectableField = (typeof CORRECTABLE_FIELDS)[number];
+export type EntryCorrections = Partial<Pick<MatchEntry, CorrectableField>>;
+
+export interface EntryTransfer {
+  from: ScoutingEventScope;
+  to: ScoutingEventScope & { eventCode: string; eventName: string };
+  userId: string;
+  transferredAt: string;
+  /** Only the slot fields this transfer changed. */
+  corrections?: Partial<Record<CorrectableField, { from: string | number | null; to: string | number }>>;
+}
+
+/** Corrections in fixed field order; storage code interpolates only these whitelisted names. */
+export const transferCorrections = (transfer: EntryTransfer) =>
+  CORRECTABLE_FIELDS.flatMap((field) => {
+    const change = transfer.corrections?.[field];
+    return change ? [{ field, ...change }] : [];
+  });
+
 export interface PitEntry {
+  transferHistory?: EntryTransfer[];
   id?: number;
   teamNumber: number;
   year: number;
@@ -42,6 +71,7 @@ export interface PitEntry {
 }
 
 export interface MatchEntry {
+  transferHistory?: EntryTransfer[];
   id?: number;
   matchNumber: number;
   teamNumber: number;

@@ -36,7 +36,7 @@ import {
 } from "@/components/forms/match-form-utils";
 import { useFormDraft } from "@/hooks/use-form-draft";
 import { draftKey, draftOwner, sameFormValues } from "@/lib/form-drafts";
-import type { MatchEntry } from "@/lib/types";
+import type { MatchEntry, ScoutingEventScope } from "@/lib/types";
 import type { DynamicMatchData } from "@/lib/types";
 export function DynamicMatchScoutForm() {
   const { data: session } = useSession();
@@ -47,13 +47,16 @@ export function DynamicMatchScoutForm() {
   const hasGameConfig = !!gameConfig;
   const { competitionType, currentYear } = useGameConfig();
   const selectedEvent = useSelectedEvent();
-  const eventTeamNumbers = useEventTeamNumbers();
-  const { loading: teamsLoading } = useEventTeams();
+  // An edited entry may belong to another event than the sidebar's (e.g. after a transfer).
+  const [editScope, setEditScope] = useState<ScoutingEventScope | null>(null);
+  const teamScope = editId ? editScope ?? { year: currentYear, competitionType } : undefined;
+  const eventTeamNumbers = useEventTeamNumbers(teamScope);
+  const { loading: teamsLoading } = useEventTeams(teamScope);
   const {
     isLoading: scheduleLoading,
     hasScheduleData,
     getTeamForPosition,
-  } = useMatchScheduleTeams();
+  } = useMatchScheduleTeams("qual", teamScope);
   const {
     isLoading: assignmentLoading,
     hasAssignments,
@@ -150,6 +153,7 @@ export function DynamicMatchScoutForm() {
         };
 
         setFormData(populatedData);
+        setEditScope({ eventCode: entry.eventCode, year: entry.year, competitionType: entry.competitionType });
         setIsEditMode(true);
         setEditingEntryId(entry.id ?? null);
 
@@ -419,12 +423,8 @@ export function DynamicMatchScoutForm() {
             id: editingEntryId,
             matchNumber: Number(formData.matchNumber),
             teamNumber: Number(formData.teamNumber),
-            year: currentYear,
-            competitionType: competitionType,
             alliance: formData.alliance,
             alliancePosition: Number(formData.alliancePosition),
-            eventName: selectedEvent?.name || "Unknown Event",
-            eventCode: selectedEvent?.eventCode || "Unknown Code",
             gameSpecificData: {
               autonomous: formData.autonomous,
               teleop: formData.teleop,
@@ -778,6 +778,8 @@ export function DynamicMatchScoutForm() {
                 className="space-y-6 mt-0 tab-slide-animation"
               >
                 <MatchInfoSection
+                  // Remount once the edited entry loads so its saved team is not replaced by schedule autofill.
+                  key={editingEntryId ?? "new"}
                   formData={formData}
                   competitionType={competitionType}
                   eventTeamNumbers={eventTeamNumbers}

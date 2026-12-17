@@ -370,10 +370,12 @@ export function TeamManagement() {
         </CardHeader>
         <CardContent>
           <p className="mb-3 text-sm text-muted-foreground">Deactivate members to remove access while preserving their scouting history. You can restore them later.</p>
-          <label className="mb-4 flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={showInactive} onChange={(event) => setShowInactive(event.target.checked)} />
-            Show deactivated users
-          </label>
+          <PermissionGuard permission={PERMISSIONS.DELETE_USERS}>
+            <label className="mb-4 flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={showInactive} onChange={(event) => setShowInactive(event.target.checked)} />
+              Show deactivated users
+            </label>
+          </PermissionGuard>
           <Table>
             <TableHeader>
               <TableRow>
@@ -401,7 +403,8 @@ export function TeamManagement() {
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">
-                      <PermissionGuard permission={PERMISSIONS.EDIT_USERS}>
+                      {/* PUT /api/users/[id] needs both; lead scouts hold EDIT_USERS only for partners. */}
+                      <PermissionGuard permissions={[PERMISSIONS.EDIT_USERS, PERMISSIONS.MANAGE_USER_ROLES]} requireAll>
                         <Button
                           variant="ghost"
                           size="sm"

@@ -34,8 +34,8 @@ import { useSession, signOut } from "next-auth/react";
 import { useOffline } from "@/hooks/use-offline";
 import { ModeToggle } from "@/components/ui/light-dark-toggle";
 import { ThemeSelector } from "@/components/settings/theme-selector";
-import { PermissionGuard } from "../auth/PermissionGuard";
-import { ROLES } from "@/lib/auth/roles";
+import { hasPermission, PERMISSIONS } from "@/lib/auth/roles";
+import { useAdministrationSettings } from "@/components/settings/settings-navigation";
 import { APP_LOGO, APP_NAME } from "@/lib/app-config";
 import { isGuestPage } from "@/lib/auth/guest-policy";
 import { GuidedTour } from "@/components/onboarding/guided-tour";
@@ -54,10 +54,12 @@ const data = {
         {
           title: "Start Pit Scouting",
           url: "/scout/pitscout",
+          permission: PERMISSIONS.CREATE_PIT_SCOUTING,
         },
         {
           title: "Start Match Scouting",
           url: "/scout/matchscout",
+          permission: PERMISSIONS.CREATE_MATCH_SCOUTING,
         },
         {
           title: "Match Preview",
@@ -127,7 +129,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { data: session } = useSession();
   const eventHighlight = useTourHighlight("event");
   const guest = session?.guestEvent;
-  const navigation = guest ? data.navMain.filter((item) => !item.url || isGuestPage(item.url)).map((item) => ({ ...item, items: item.items?.filter((child) => isGuestPage(child.url)) })) : data.navMain;
+  const role = session?.user?.role ?? null;
+  const navigation = guest
+    ? data.navMain.filter((item) => !item.url || isGuestPage(item.url)).map((item) => ({ ...item, items: item.items?.filter((child) => isGuestPage(child.url)) }))
+    : data.navMain.map((item) => ({ ...item, items: item.items?.filter((child) => !child.permission || hasPermission(role, child.permission)) }));
+  const adminUrls = new Set(useAdministrationSettings().map((item) => item.href));
+  const adminItems = data.navAdmin.filter((item) => adminUrls.has(item.url));
 
   // Use session data if available, otherwise fallback to default
   const userData = session?.user
@@ -170,9 +177,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       <GuidedTour />
       <SidebarContent className="gap-0 px-3">
         <NavMain items={navigation} />
-        <PermissionGuard roles={[ROLES.ADMIN, ROLES.LEAD_SCOUT]}>
-          <NavAdmin items={data.navAdmin} />
-        </PermissionGuard>
+        {adminItems.length > 0 && <NavAdmin items={adminItems} />}
       </SidebarContent>
       <SidebarFooter className="gap-2 px-3 pb-4">
         <SearchForm />

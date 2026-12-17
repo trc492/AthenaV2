@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSelectedEvent } from "./use-event-config";
 import { useGameConfig } from "./use-game-config";
+import type { ScoutingEventScope } from "@/lib/types";
 
 interface MatchScheduleTeam {
   teamNumber: number;
@@ -23,10 +24,13 @@ interface MatchScheduleData {
   competitionType: "FRC" | "FTC";
 }
 
-export function useMatchScheduleTeams(level: "qual" | "playoff" = "qual") {
+/** `scope` reads another event than the selected one, e.g. the event of an entry being edited. */
+export function useMatchScheduleTeams(level: "qual" | "playoff" = "qual", scope?: ScoutingEventScope) {
   const selectedEvent = useSelectedEvent();
-  const selectedEventCode = selectedEvent?.eventCode;
-  const { currentYear, competitionType } = useGameConfig();
+  const config = useGameConfig();
+  const selectedEventCode = scope ? scope.eventCode : selectedEvent?.eventCode;
+  const currentYear = scope?.year ?? config.currentYear;
+  const competitionType = scope?.competitionType ?? config.competitionType;
 
   const [scheduleData, setScheduleData] = useState<MatchScheduleData | null>(
     null,
@@ -37,7 +41,7 @@ export function useMatchScheduleTeams(level: "qual" | "playoff" = "qual") {
   // Fetch the match schedule
   useEffect(() => {
     const fetchSchedule = async () => {
-      if (!selectedEvent?.eventCode) {
+      if (!selectedEventCode) {
         setScheduleData(null);
         return;
       }
@@ -47,7 +51,7 @@ export function useMatchScheduleTeams(level: "qual" | "playoff" = "qual") {
 
       try {
         const response = await fetch(
-          `/api/events/${selectedEvent.eventCode}/schedule?competitionType=${competitionType}&season=${currentYear}${level === "playoff" ? "&level=playoff" : ""}`,
+          `/api/events/${selectedEventCode}/schedule?competitionType=${competitionType}&season=${currentYear}${level === "playoff" ? "&level=playoff" : ""}`,
         );
 
         if (!response.ok) {
@@ -68,7 +72,7 @@ export function useMatchScheduleTeams(level: "qual" | "playoff" = "qual") {
     };
 
     fetchSchedule();
-  }, [selectedEvent?.eventCode, currentYear, competitionType, level]);
+  }, [selectedEventCode, currentYear, competitionType, level]);
 
   // Get team number for a specific match, alliance, and position
   const getTeamForPosition = useCallback(

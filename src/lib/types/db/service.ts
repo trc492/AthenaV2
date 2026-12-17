@@ -1,5 +1,5 @@
 import type { CompetitionType } from "../competition/competition";
-import type { CustomEvent, MatchEntry, PitEntry } from "./entries";
+import type { CustomEvent, MatchEntry, PitEntry, EntryTransfer } from "./entries";
 import type { GuestLinkRecord } from "../events/guest-links";
 import type {
   Picklist,
@@ -71,6 +71,8 @@ export interface UserStore {
 }
 
 export interface ScoutingStore {
+  /** Atomically move the entry and append audit history; reject a stale source event. */
+  transferScoutingEntry(kind: "match" | "pit", id: number, transfer: EntryTransfer): Promise<void>;
   addPitEntry(entry: Omit<PitEntry, "id">): Promise<number>;
   /** Pass eventCode whenever it is known: teams attend several events a year. */
   getPitEntry(

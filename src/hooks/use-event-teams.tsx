@@ -5,6 +5,7 @@ import { useSession } from "next-auth/react";
 import { useEffect, useState } from "react";
 import { useSelectedEvent } from "./use-event-config";
 import { useGameConfig } from "./use-game-config";
+import type { ScoutingEventScope } from "@/lib/types";
 
 export interface TeamInfo {
   teamNumber: number;
@@ -19,11 +20,15 @@ interface TeamState {
   isOfflineData: boolean;
 }
 
-export function useEventTeams() {
+/** `scope` reads another event than the selected one, e.g. the event of an entry being edited. */
+export function useEventTeams(scope?: ScoutingEventScope) {
   const { data: session } = useSession();
   const isGuest = !!session?.guestEvent;
-  const selectedEvent = useSelectedEvent();
-  const { competitionType, currentYear } = useGameConfig();
+  const selected = useSelectedEvent();
+  const config = useGameConfig();
+  const selectedEvent = scope ? (scope.eventCode ? { eventCode: scope.eventCode } : null) : selected;
+  const competitionType = scope?.competitionType ?? config.competitionType;
+  const currentYear = scope?.year ?? config.currentYear;
   const [teamState, setTeamState] = useState<TeamState>({
     teams: [],
     loading: false,
@@ -186,8 +191,8 @@ export function useEventTeams() {
 }
 
 // Hook to get just team numbers for dropdowns
-export function useEventTeamNumbers(): number[] {
-  const { teams } = useEventTeams();
+export function useEventTeamNumbers(scope?: ScoutingEventScope): number[] {
+  const { teams } = useEventTeams(scope);
   return teams
     .map((team) => team.teamNumber)
     .filter((teamNumber) => teamNumber && teamNumber > 0);

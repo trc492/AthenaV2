@@ -1,4 +1,5 @@
 export interface PitEntryRow {
+  transferHistory?: string | null;
   id: number;
   teamNumber: number;
   year: number;
@@ -16,6 +17,7 @@ export interface PitEntryRow {
 }
 
 export interface MatchEntryRow {
+  transferHistory?: string | null;
   id: number;
   matchNumber: number;
   teamNumber: number;

@@ -15,6 +15,7 @@ export const PERMISSIONS = {
   // Scouting Operations
   CREATE_MATCH_SCOUTING: "create_match_scouting",
   EDIT_MATCH_SCOUTING: "edit_match_scouting",
+  TRANSFER_SCOUTING: "transfer_scouting",
   DELETE_MATCH_SCOUTING: "delete_match_scouting",
   VIEW_MATCH_SCOUTING: "view_match_scouting",
 
@@ -83,6 +84,7 @@ export const ROLE_PERMISSIONS = {
     ...Object.values(PERMISSIONS),
   ],
   [ROLES.LEAD_SCOUT]: [
+    PERMISSIONS.TRANSFER_SCOUTING,
     // Scouting operations, is able to do almost everything except user management and system settings
     PERMISSIONS.VIEW_DASHBOARD,
     PERMISSIONS.VIEW_COMMENTS,

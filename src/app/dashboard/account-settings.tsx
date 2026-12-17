@@ -15,6 +15,7 @@ import { Separator } from "@/components/ui/separator";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
+import { hasAnyPermission, PERMISSIONS } from "@/lib/auth/roles";
 import { toast } from "sonner";
 
 interface User {
@@ -57,6 +58,8 @@ export function AccountSettingsDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { data: session, update } = useSession();
+  // Same check as GET /api/users, which the partner picker needs.
+  const canPickPartners = hasAnyPermission(session?.user?.role ?? null, [PERMISSIONS.VIEW_USERS, PERMISSIONS.SCOUT_ON_BEHALF]);
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [saving, setSaving] = useState(false);
@@ -105,7 +108,7 @@ export function AccountSettingsDialog({
 
   // Fetch users and preferred partners when dialog opens
   useEffect(() => {
-    if (!open) return;
+    if (!open || !canPickPartners) return;
 
     let cancelled = false;
     loadUsers().then((users) => {
@@ -119,7 +122,7 @@ export function AccountSettingsDialog({
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, canPickPartners]);
 
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -429,7 +432,7 @@ export function AccountSettingsDialog({
           <Separator className="lg:hidden" />
 
           {/* Preferred Scouting Partners */}
-          <div>
+          {canPickPartners && <div>
             <h3 className="text-lg font-semibold mb-2">
               Preferred Scouting Partners
             </h3>
@@ -474,7 +477,7 @@ export function AccountSettingsDialog({
                 </Button>
               </>
             )}
-          </div>
+          </div>}
         </div>
 
         <div className="flex justify-end gap-2 pt-4">

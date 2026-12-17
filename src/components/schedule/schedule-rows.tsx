@@ -13,8 +13,10 @@ export const MatchAssignmentRow = React.memo(
     teams,
     getAvailableUsersForMatchSlot,
     setLocalMatchScout,
+    disabled,
   }: {
     match: MatchAssignment;
+    disabled?: boolean;
     teams?: MatchScheduleTeam[];
     scoutsPerAlliance: number;
     getAvailableUsersForMatchSlot: (
@@ -65,6 +67,7 @@ export const MatchAssignmentRow = React.memo(
                   <Select
                     key={`${match.matchNumber}-${alliance}-${position}`}
                     value={slotValue ?? "none"}
+                    disabled={disabled}
                     onValueChange={(value) =>
                       setLocalMatchScout(
                         match.matchNumber,
